@@ -51,6 +51,10 @@ public class SpringAiLlmClient implements LlmClient {
         ChatClient.ChatClientRequestSpec spec = chatClient.prompt()
                 .messages(springMsgs)
                 .toolCallbacks(toToolCallbacks(tools));
+        // Note: We intentionally do NOT add a ToolCallingAdvisor to the ChatClient chain.
+        // In Spring AI 2.0.0, tool execution is driven by the advisor chain — without it,
+        // ChatClient returns the raw model response (including tool_calls) without invoking
+        // the no-op callbacks. Our executor extracts tool_calls and dispatches via SkillInvoker.
         ChatResponse resp = spec.call().chatResponse();
         return toLlmResponse(resp);
     }

@@ -72,7 +72,30 @@ class MetricsAgentEventListenerTest {
         SimpleMeterRegistry reg = new SimpleMeterRegistry();
         MetricsAgentEventListener l = new MetricsAgentEventListener(reg);
         l.onEvent(new AgentEvent.TokenDelta("hello"), new AgentContext("sid", Map.of()));
-        l.onEvent(new AgentEvent.Cancelled(), new AgentContext("sid", Map.of()));
+        l.onEvent(new AgentEvent.ToolCallStart("1", "x", Map.of()), new AgentContext("sid", Map.of()));
         assertTrue(reg.getMeters().isEmpty());
+    }
+
+    @Test
+    void recordsChatOutcomeOnFinishedFailedCancelled() {
+        SimpleMeterRegistry reg = new SimpleMeterRegistry();
+        MetricsAgentEventListener l = new MetricsAgentEventListener(reg);
+
+        l.onEvent(new AgentEvent.Finished("ans", 1, new TokenUsage(0, 0)),
+                new AgentContext("sid", Map.of()));
+        l.onEvent(new AgentEvent.Failed("FAIL_FAST:x", null),
+                new AgentContext("sid", Map.of()));
+        l.onEvent(new AgentEvent.Cancelled(),
+                new AgentContext("sid", Map.of()));
+
+        var finished = reg.find("nova.agent.chat").tag("outcome", "finished").counter();
+        var failed = reg.find("nova.agent.chat").tag("outcome", "failed").counter();
+        var cancelled = reg.find("nova.agent.chat").tag("outcome", "cancelled").counter();
+        assertNotNull(finished);
+        assertNotNull(failed);
+        assertNotNull(cancelled);
+        assertEquals(1.0, finished.count());
+        assertEquals(1.0, failed.count());
+        assertEquals(1.0, cancelled.count());
     }
 }

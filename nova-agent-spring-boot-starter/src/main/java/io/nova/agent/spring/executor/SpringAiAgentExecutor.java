@@ -15,6 +15,7 @@ import io.nova.agent.spi.SessionStore;
 import io.nova.agent.spi.SkillGuard;
 import io.nova.agent.spring.executor.llm.LlmClient;
 import io.nova.agent.spring.executor.llm.LlmResponse;
+import io.nova.agent.spring.executor.llm.ToolCallDto;
 import io.nova.agent.spring.executor.llm.ToolSpec;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
@@ -76,9 +77,16 @@ public class SpringAiAgentExecutor implements AgentExecutor {
                 sessions.save(session);
                 return;
             }
-            // Tool handling added in Task 13.
-            publish(sink, new AgentEvent.Failed("tool-handling-not-implemented", null), ctx);
-            return;
+            List<Message.ToolObservation> observations = new ArrayList<>();
+            for (ToolCallDto tc : resp.toolCalls()) {
+                ToolCallOutcome outcome = invokeSkill(tc, ctx);
+                publish(sink, new AgentEvent.ToolCallStart(tc.id(), tc.name(), tc.args()), ctx);
+                publish(sink, new AgentEvent.ToolCallEnd(tc.id(), tc.name(), outcome.resultForEvent(),
+                        outcome.error(), outcome.durationMs()), ctx);
+                observations.add(new Message.ToolObservation(tc.id(), tc.name(), outcome.observation().render(), outcome.observation().error()));
+            }
+            session.add(new Message(Role.ASSISTANT, resp.content(), observations));
+            sessions.save(session);
         }
         publish(sink, new AgentEvent.Failed("MAX_TURNS", null), ctx);
     }
@@ -96,5 +104,34 @@ public class SpringAiAgentExecutor implements AgentExecutor {
             try { l.onEvent(e, ctx); } catch (Throwable ignored) {}
         }
         sink.tryEmitNext(e);
+    }
+
+    private record ToolCallOutcome(Object resultForEvent, Throwable error, long durationMs, ToolObservation observation) {}
+
+    private ToolCallOutcome invokeSkill(ToolCallDto tc, AgentContext ctx) {
+        long start = System.nanoTime();
+        var found = registry.find(tc.name());
+        if (found.isEmpty()) {
+            long dur = (System.nanoTime() - start) / 1_000_000;
+            return new ToolCallOutcome(null, new IllegalStateException("unknown skill: " + tc.name()), dur,
+                    ToolObservation.invalidArgs(tc.name(), new IllegalStateException("Unknown skill: " + tc.name())));
+        }
+        SkillDescriptor d = found.get();
+        try {
+            guard.checkInvoke(d, tc.args(), ctx);
+        } catch (io.nova.agent.skill.SkillDeniedException ex) {
+            long dur = (System.nanoTime() - start) / 1_000_000;
+            return new ToolCallOutcome(null, ex, dur, ToolObservation.denied(tc.name(), ex.getMessage()));
+        }
+        try {
+            Object result = d.invoker().invoke(tc.args());
+            long dur = (System.nanoTime() - start) / 1_000_000;
+            return new ToolCallOutcome(result, null, dur, ToolObservation.ok(tc.name(), result));
+        } catch (RuntimeException ex) {
+            long dur = (System.nanoTime() - start) / 1_000_000;
+            ToolObservation obs = (ex instanceof IllegalArgumentException || ex.getCause() instanceof IllegalArgumentException)
+                    ? ToolObservation.invalidArgs(tc.name(), ex) : ToolObservation.skillException(tc.name(), ex);
+            return new ToolCallOutcome(null, ex, dur, obs);
+        }
     }
 }

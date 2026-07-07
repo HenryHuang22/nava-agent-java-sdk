@@ -523,7 +523,7 @@ git commit -m "feat(core): add skill annotations and ErrorPolicy"
 **Interfaces:**
 - Produces:
   - `JsonSchema` record with fields accessible by callers. Use a builder for nested object schemas.
-  - `JsonSchemaGenerator` with method `JsonSchema generate(Type type)` (accepts `Class` or `ParameterizedType`) and `JsonSchemaGenerator generateForParameters(java.lang.reflect.Parameter[] params, List<ParamInfo> metas)`.
+  - `JsonSchemaGenerator` with method `JsonSchema generate(Type type)` (accepts `Class` or `ParameterizedType`).
   - Constructor: `new JsonSchemaGenerator(com.fasterxml.jackson.databind.ObjectMapper mapper)`.
 - Consumes: Jackson `ObjectMapper`.
 

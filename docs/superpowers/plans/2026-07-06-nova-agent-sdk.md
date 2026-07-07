@@ -2218,7 +2218,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class SpringAiAgentExecutorSingleTurnTest {
 
     static class OneReplyClient implements LlmClient {
-        public LlmResponse call(String sys, List<Message> history, String user, List tools) {
+        public LlmResponse call(String sys, List<Message> history, String user, List<ToolSpec> tools) {
             return new LlmResponse("Hi there", List.of(), 10, 2);
         }
     }
@@ -2307,7 +2307,7 @@ public class SpringAiAgentExecutor implements AgentExecutor {
         Session session = sessions.load(req.sessionId());
         AgentContext ctx = req.context() != null ? req.context()
                 : new AgentContext(req.sessionId(), java.util.Map.of());
-        Sinks.Many<AgentEvent> sink = Sinks.many().unicast().onComplete();
+        Sinks.Many<AgentEvent> sink = Sinks.many().unicast().onBackpressureBuffer();
         return Flux.defer(() -> {
             try {
                 runLoop(req, session, ctx, sink);
@@ -2427,7 +2427,7 @@ class SpringAiAgentExecutorToolTest {
         final List<LlmResponse> replies;
         int i = 0;
         ScriptedClient(LlmResponse... replies) { this.replies = List.of(replies); }
-        public LlmResponse call(String sys, List<Message> history, String user, List tools) {
+        public LlmResponse call(String sys, List<Message> history, String user, List<ToolSpec> tools) {
             return replies.get(Math.min(i++, replies.size() - 1));
         }
     }
@@ -2676,7 +2676,7 @@ class SpringAiAgentExecutorParallelTest {
     static class ScriptedClient implements LlmClient {
         final List<LlmResponse> replies; int i = 0;
         ScriptedClient(LlmResponse... r) { this.replies = List.of(r); }
-        public LlmResponse call(String s, List<Message> h, String u, List t) {
+        public LlmResponse call(String s, List<Message> h, String u, List<ToolSpec> t) {
             return replies.get(Math.min(i++, replies.size() - 1));
         }
     }
@@ -2865,13 +2865,13 @@ class RetryAndMaxTurnsTest {
 
     static class FailingOnce implements LlmClient {
         final AtomicInteger calls = new AtomicInteger();
-        public LlmResponse call(String s, List<Message> h, String u, List t) {
+        public LlmResponse call(String s, List<Message> h, String u, List<ToolSpec> t) {
             if (calls.incrementAndGet() == 1) throw new RuntimeException("transient");
             return new LlmResponse("recovered", List.of(), 1, 1);
         }
     }
     static class AlwaysToolClient implements LlmClient {
-        public LlmResponse call(String s, List<Message> h, String u, List t) {
+        public LlmResponse call(String s, List<Message> h, String u, List<ToolSpec> t) {
             return new LlmResponse("more", List.of(new io.nova.agent.spring.executor.llm.ToolCallDto("1", "nope", java.util.Map.of())), 1, 1);
         }
     }

@@ -1,5 +1,6 @@
 package io.nova.agent.spring.executor;
 
+import io.nova.agent.annotation.ErrorPolicy;
 import io.nova.agent.event.AgentContext;
 import io.nova.agent.event.AgentEvent;
 import io.nova.agent.event.AgentEventListener;
@@ -77,13 +78,54 @@ public class SpringAiAgentExecutor implements AgentExecutor {
                 sessions.save(session);
                 return;
             }
+            List<ToolCallDto> calls = resp.toolCalls();
+            java.util.concurrent.ExecutorService pool =
+                    java.util.concurrent.Executors.newFixedThreadPool(Math.max(1, Math.min(parallelToolCalls, calls.size())));
+            List<java.util.concurrent.Future<ToolCallOutcome>> futures = new ArrayList<>();
+            List<Long> deadlines = new ArrayList<>();
+            long nowNanos = System.nanoTime();
+            for (ToolCallDto tc : calls) {
+                long timeoutMs = perSkillTimeoutMs(tc);
+                deadlines.add(nowNanos + timeoutMs * 1_000_000L);
+                futures.add(pool.submit(() -> invokeSkill(tc, ctx)));
+            }
+            pool.shutdown();
+
+            ToolCallOutcome failFast = null;
             List<Message.ToolObservation> observations = new ArrayList<>();
-            for (ToolCallDto tc : resp.toolCalls()) {
-                ToolCallOutcome outcome = invokeSkill(tc, ctx);
+            for (int idx = 0; idx < calls.size(); idx++) {
+                ToolCallDto tc = calls.get(idx);
+                ToolCallOutcome outcome;
+                long remaining = deadlines.get(idx) - System.nanoTime();
+                if (remaining < 0) remaining = 0;
+                try {
+                    outcome = futures.get(idx).get(remaining, java.util.concurrent.TimeUnit.NANOSECONDS);
+                } catch (java.util.concurrent.TimeoutException te) {
+                    // Reflective calls cannot be truly interrupted — spec §6.3 — the underlying
+                    // thread may keep running until completion.
+                    futures.get(idx).cancel(true);
+                    outcome = new ToolCallOutcome(null, te, 0L, ToolObservation.timeout(tc.name()));
+                } catch (Exception e) {
+                    outcome = new ToolCallOutcome(null, e, 0L, ToolObservation.skillException(tc.name(), e));
+                }
                 publish(sink, new AgentEvent.ToolCallStart(tc.id(), tc.name(), tc.args()), ctx);
                 publish(sink, new AgentEvent.ToolCallEnd(tc.id(), tc.name(), outcome.resultForEvent(),
                         outcome.error(), outcome.durationMs()), ctx);
-                observations.add(new Message.ToolObservation(tc.id(), tc.name(), outcome.observation().render(), outcome.observation().error()));
+                observations.add(new Message.ToolObservation(tc.id(), tc.name(),
+                        outcome.observation().render(), outcome.observation().error()));
+                if (outcome.error() != null) {
+                    var found = registry.find(tc.name());
+                    if (found.isPresent() && found.get().onError() == ErrorPolicy.FAIL_FAST) {
+                        failFast = outcome;
+                        break;
+                    }
+                }
+            }
+            // Cancel any still-pending futures so the pool can terminate.
+            for (var f : futures) f.cancel(true);
+            if (failFast != null) {
+                publish(sink, new AgentEvent.Failed("FAIL_FAST:" + calls.get(0).name(), failFast.error()), ctx);
+                return;
             }
             session.add(new Message(Role.ASSISTANT, resp.content(), observations));
             sessions.save(session);
@@ -108,6 +150,12 @@ public class SpringAiAgentExecutor implements AgentExecutor {
 
     private record ToolCallOutcome(Object resultForEvent, Throwable error, long durationMs, ToolObservation observation) {}
 
+    private long perSkillTimeoutMs(ToolCallDto tc) {
+        var found = registry.find(tc.name());
+        if (found.isPresent() && found.get().timeoutMs() > 0) return found.get().timeoutMs();
+        return defaultTimeoutMs;
+    }
+
     private ToolCallOutcome invokeSkill(ToolCallDto tc, AgentContext ctx) {
         long start = System.nanoTime();
         var found = registry.find(tc.name());
@@ -123,14 +171,18 @@ public class SpringAiAgentExecutor implements AgentExecutor {
             long dur = (System.nanoTime() - start) / 1_000_000;
             return new ToolCallOutcome(null, ex, dur, ToolObservation.denied(tc.name(), ex.getMessage()));
         }
+        // Timeout is enforced at the caller via Future.get(timeout, ...) in runLoop.
+        // Reflective calls cannot be truly interrupted (spec §6.3) — the underlying
+        // thread may keep running until completion even after the timeout returns.
         try {
             Object result = d.invoker().invoke(tc.args());
             long dur = (System.nanoTime() - start) / 1_000_000;
             return new ToolCallOutcome(result, null, dur, ToolObservation.ok(tc.name(), result));
         } catch (RuntimeException ex) {
             long dur = (System.nanoTime() - start) / 1_000_000;
-            ToolObservation obs = (ex instanceof IllegalArgumentException || ex.getCause() instanceof IllegalArgumentException)
-                    ? ToolObservation.invalidArgs(tc.name(), ex) : ToolObservation.skillException(tc.name(), ex);
+            Throwable cause = (ex.getCause() != null) ? ex.getCause() : ex;
+            ToolObservation obs = (cause instanceof IllegalArgumentException || ex instanceof IllegalArgumentException)
+                    ? ToolObservation.invalidArgs(tc.name(), cause) : ToolObservation.skillException(tc.name(), cause);
             return new ToolCallOutcome(null, ex, dur, obs);
         }
     }

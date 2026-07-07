@@ -10,6 +10,7 @@ public class RetryableLlmClient implements LlmClient {
     private final long initialBackoffMs;
 
     public RetryableLlmClient(LlmClient delegate) { this(delegate, 2, 500L); }
+    public RetryableLlmClient(LlmClient delegate, int maxAttempts) { this(delegate, maxAttempts, 500L); }
 
     public RetryableLlmClient(LlmClient delegate, int maxAttempts, long initialBackoffMs) {
         this.delegate = delegate;

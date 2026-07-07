@@ -109,4 +109,23 @@ class SpringAiAgentExecutorParallelTest {
                 .collectList().block(Duration.ofSeconds(5));
         assertTrue(got.get(got.size() - 1) instanceof AgentEvent.Failed);
     }
+
+    @Test
+    void failFastAtIndex1UsesCorrectSkillName() {
+        var gen = new JsonSchemaGenerator(new ObjectMapper());
+        SkillRegistry reg = new InMemorySkillRegistry(
+                SkillRegistrar.build(new SlowBean(), SlowBean.class, gen, new ObjectMapper()));
+        LlmClient client = new ScriptedClient(
+                new LlmResponse("", List.of(
+                        new ToolCallDto("1", "echo", Map.of("v", "a")),
+                        new ToolCallDto("2", "boom", Map.of())), 5, 5),
+                new LlmResponse("should-not-happen", List.of(), 5, 5));
+        SpringAiAgentExecutor exec = new SpringAiAgentExecutor(
+                client, reg, new MemStore(), new AllowAllSkillGuard(),
+                List.of(new LoggingAgentEventListener(false)), "sys", 8, 8, 30_000L);
+        List<AgentEvent> got = exec.execute(AgentRequest.builder().sessionId("s").prompt("p").build())
+                .collectList().block(Duration.ofSeconds(5));
+        AgentEvent.Failed failed = (AgentEvent.Failed) got.get(got.size() - 1);
+        org.junit.jupiter.api.Assertions.assertEquals("FAIL_FAST:boom", failed.reason());
+    }
 }

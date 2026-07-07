@@ -21,7 +21,7 @@ import io.nova.agent.spring.observability.MetricsAgentEventListener;
 import io.nova.agent.spring.scan.SkillBeanPostProcessor;
 import io.nova.agent.spring.session.InMemorySessionStore;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -87,11 +87,10 @@ public class NovaAgentAutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnBean(MeterRegistry.class)
     @ConditionalOnMissingBean(name = "novaMetricsListener")
-    public AgentEventListener novaMetricsListener(ObjectProvider<MeterRegistry> meterRegistryProvider) {
-        MeterRegistry reg = meterRegistryProvider.getIfAvailable();
-        if (reg == null) return new AgentEventListener() {};
-        return new MetricsAgentEventListener(reg);
+    public AgentEventListener novaMetricsListener(MeterRegistry meterRegistry) {
+        return new MetricsAgentEventListener(meterRegistry);
     }
 
     @Bean

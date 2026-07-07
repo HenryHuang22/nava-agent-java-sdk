@@ -65,13 +65,17 @@ public class SpringAiAgentExecutor implements AgentExecutor {
     private void runLoop(AgentRequest req, Session session, AgentContext ctx, Sinks.Many<AgentEvent> sink) {
         long inputTokens = 0, outputTokens = 0;
         int turn = 0;
+        String lastContent = "";
         while (turn < maxTurns) {
             turn++;
             List<ToolSpec> tools = visibleToolSpecs(ctx);
             LlmResponse resp = llm.call(systemPrompt, session.messages(), req.prompt(), tools);
             inputTokens += resp.inputTokens();
             outputTokens += resp.outputTokens();
-            if (!resp.content().isEmpty()) publish(sink, new AgentEvent.TokenDelta(resp.content()), ctx);
+            if (!resp.content().isEmpty()) {
+                lastContent = resp.content();
+                publish(sink, new AgentEvent.TokenDelta(resp.content()), ctx);
+            }
             if (!resp.wantsTools()) {
                 publish(sink, new AgentEvent.Finished(resp.content(), turn, new TokenUsage(inputTokens, outputTokens)), ctx);
                 session.add(new Message(Role.ASSISTANT, resp.content()));
@@ -133,6 +137,9 @@ public class SpringAiAgentExecutor implements AgentExecutor {
             sessions.save(session);
         }
         publish(sink, new AgentEvent.Failed("MAX_TURNS", null), ctx);
+        if (!lastContent.isEmpty()) {
+            publish(sink, new AgentEvent.Finished(lastContent, turn, new TokenUsage(inputTokens, outputTokens)), ctx);
+        }
     }
 
     private List<ToolSpec> visibleToolSpecs(AgentContext ctx) {

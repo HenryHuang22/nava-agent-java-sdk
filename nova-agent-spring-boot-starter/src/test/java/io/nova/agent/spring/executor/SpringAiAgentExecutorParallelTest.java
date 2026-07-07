@@ -51,7 +51,7 @@ class SpringAiAgentExecutorParallelTest {
         @AgentSkill(description = "wait then echo")
         public String echo(@Param(description = "v") String v) throws InterruptedException {
             calls.incrementAndGet();
-            Thread.sleep(150);
+            Thread.sleep(300);
             return v;
         }
         @AgentSkill(description = "always fails fast", onError = ErrorPolicy.FAIL_FAST)
@@ -90,7 +90,9 @@ class SpringAiAgentExecutorParallelTest {
         List<AgentEvent> got = exec.execute(AgentRequest.builder().sessionId("s").prompt("p").build())
                 .collectList().block(Duration.ofSeconds(5));
         long elapsed = System.currentTimeMillis() - start;
-        assertTrue(elapsed < 300, "two 150ms calls should run in parallel, took " + elapsed + "ms");
+        // Serial would be 600ms; parallel completes near 300ms + pool overhead.
+        // Cap at 500ms — well below the serial floor and stable under CI/GC noise.
+        assertTrue(elapsed < 500, "two 300ms calls should run in parallel, took " + elapsed + "ms");
         assertEquals(2, bean.calls.get());
     }
 

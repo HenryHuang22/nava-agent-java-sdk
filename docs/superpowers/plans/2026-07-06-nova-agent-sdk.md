@@ -1005,7 +1005,7 @@ git commit -m "feat(core): SkillDescriptor and reflective SkillInvoker"
 
 **Interfaces:**
 - Produces:
-  - `ParameterNameResolver.resolve(Method, Map<Integer,String> overrides): List<String>` — returns real names or throws if `argN` placeholder remains.
+  - `ParameterNameResolver.resolve(Method): List<String>` — returns real names (from -parameters) or falls back to `@Param(name=...)`; throws if the resulting name is blank or an `argN` placeholder.
   - `SkillRegistrar.build(Object bean, Class<?> clazz, JsonSchemaGenerator gen, ObjectMapper mapper): List<SkillDescriptor>` — reads `@AgentSkill` methods, validates names/types/descriptions, throws `SkillRegistrationException` on problems.
   - `SkillRegistry` interface: `Collection<SkillDescriptor> all()`, `Optional<SkillDescriptor> find(String)`, `Collection<SkillDescriptor> filter(Predicate)`.
   - `InMemorySkillRegistry(Collection<SkillDescriptor>)` — immutable.

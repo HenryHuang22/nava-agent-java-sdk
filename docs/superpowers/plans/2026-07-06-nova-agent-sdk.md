@@ -2745,6 +2745,7 @@ Replace the tool-handling block in `runLoop` with:
             pool.shutdown();
 
             ToolCallOutcome failFast = null;
+            String failFastSkillName = null;
             List<Message.ToolObservation> observations = new ArrayList<>();
             for (int idx = 0; idx < calls.size(); idx++) {
                 ToolCallDto tc = calls.get(idx);
@@ -2763,13 +2764,14 @@ Replace the tool-handling block in `runLoop` with:
                     var found = registry.find(tc.name());
                     if (found.isPresent() && found.get().onError() == ErrorPolicy.FAIL_FAST) {
                         failFast = outcome;
+                        failFastSkillName = tc.name();
                         break;
                     }
                 }
             }
             for (var f : futures) f.cancel(true);
             if (failFast != null) {
-                publish(sink, new AgentEvent.Failed("FAIL_FAST:" + calls.get(0).name(), failFast.error()), ctx);
+                publish(sink, new AgentEvent.Failed("FAIL_FAST:" + failFastSkillName, failFast.error()), ctx);
                 return;
             }
             session.add(new Message(Role.ASSISTANT, resp.content(), observations));

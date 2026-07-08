@@ -1,10 +1,10 @@
 spring:
   ai:
     openai:
-      api-key: ${OPENAI_API_KEY}
+      api-key: sk-eGSYHJTVCbUACrUEWOvsVg
+      base-url: https://aigw.asiainfo.com
       chat:
-        options:
-          model: gpt-4o-mini
+        model: qwen2.5-72b-instruct
 nova:
   agent:
     max-turns: 6

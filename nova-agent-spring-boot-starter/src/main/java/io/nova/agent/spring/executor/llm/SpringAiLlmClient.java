@@ -3,6 +3,7 @@ package io.nova.agent.spring.executor.llm;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.nova.agent.session.Message;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
@@ -11,6 +12,8 @@ import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.model.tool.DefaultToolCallingManager;
+import org.springframework.ai.model.tool.ToolExecutionEligibilityChecker;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.function.FunctionToolCallback;
 
@@ -23,18 +26,35 @@ import java.util.Map;
  * <em>single</em> point of contact with Spring AI: per the spec's Spring-AI volatility rule, any
  * upstream API drift should only touch this file.
  *
- * <p>Tool callbacks registered here are placeholders. The executor extracts tool calls from the
- * assistant response and dispatches them itself through {@code SkillInvoker}; the ChatClient's
- * callback mechanism is not used at runtime — callbacks only advertise tool specs to the model.
+ * <p><b>Tool execution ownership.</b> Spring AI 2.0 auto-registers a {@link ToolCallingAdvisor}
+ * on every {@code ChatClient} call, which would invoke any tool callbacks itself and hide the
+ * raw {@code tool_calls} from us. We defeat that by registering our <em>own</em>
+ * {@code ToolCallingAdvisor} carrying a {@link #NEVER_EXECUTE never-execute eligibility checker}:
+ * its presence short-circuits auto-registration, and the checker guarantees the advisor never
+ * dispatches. The tool callbacks registered via {@code toolCallbacks(...)} are advertisement
+ * only — they feed the model the tool name/description/schema. Our executor remains the sole
+ * dispatcher (parallel calls, per-skill timeout, FAIL_FAST, SkillGuard) and reads
+ * {@code tool_calls} straight off the response.
  */
 public class SpringAiLlmClient implements LlmClient {
 
+    /** "I see tool calls in this response, but Nova's executor handles dispatch — do not execute." */
+    private static final ToolExecutionEligibilityChecker NEVER_EXECUTE = resp -> Boolean.FALSE;
+
     private final ChatClient chatClient;
     private final ObjectMapper mapper;
+    private final ToolCallingAdvisor handsOffAdvisor;
 
     public SpringAiLlmClient(ChatClient chatClient, ObjectMapper mapper) {
         this.chatClient = chatClient;
         this.mapper = mapper;
+        // A default-configured manager that will NEVER be invoked (NEVER_EXECUTE sees to that),
+        // but is required by the builder. Its presence also stops ChatClient's auto-registration
+        // of its own ToolCallingAdvisor.
+        this.handsOffAdvisor = ToolCallingAdvisor.builder()
+                .toolCallingManager(DefaultToolCallingManager.builder().build())
+                .toolExecutionEligibilityChecker(NEVER_EXECUTE)
+                .build();
     }
 
     @Override
@@ -48,14 +68,12 @@ public class SpringAiLlmClient implements LlmClient {
         }
         springMsgs.add(new UserMessage(userInput));
 
-        ChatClient.ChatClientRequestSpec spec = chatClient.prompt()
+        ChatResponse resp = chatClient.prompt()
                 .messages(springMsgs)
-                .toolCallbacks(toToolCallbacks(tools));
-        // Note: We intentionally do NOT add a ToolCallingAdvisor to the ChatClient chain.
-        // In Spring AI 2.0.0, tool execution is driven by the advisor chain — without it,
-        // ChatClient returns the raw model response (including tool_calls) without invoking
-        // the no-op callbacks. Our executor extracts tool_calls and dispatches via SkillInvoker.
-        ChatResponse resp = spec.call().chatResponse();
+                .toolCallbacks(toToolCallbacks(tools))
+                .advisors(handsOffAdvisor)
+                .call()
+                .chatResponse();
         return toLlmResponse(resp);
     }
 
@@ -84,16 +102,17 @@ public class SpringAiLlmClient implements LlmClient {
     }
 
     private List<ToolCallback> toToolCallbacks(List<ToolSpec> tools) {
-        // Register no-op function callbacks: the executor extracts tool_calls from the response and
-        // runs them itself through SkillInvoker. These callbacks only advertise tool specs to the model.
+        // Advertisement-only callbacks: NEVER_EXECUTE ensures these are never invoked, so the
+        // inputType/function body are irrelevant at runtime. Map.class is the defensively-correct
+        // shape matching an object input schema, in case Spring AI ever validates it eagerly.
         List<ToolCallback> out = new ArrayList<>();
         if (tools == null) return out;
         for (ToolSpec t : tools) {
-            java.util.function.Function<String, String> noop = args -> " dispatched-by-nova-executor ";
+            java.util.function.Function<Map<String, Object>, String> noop = args -> "dispatched-by-nova-executor";
             out.add(FunctionToolCallback.builder(t.name(), noop)
                     .description(t.description())
                     .inputSchema(t.inputSchemaJson())
-                    .inputType(String.class)
+                    .inputType(Map.class)
                     .build());
         }
         return out;

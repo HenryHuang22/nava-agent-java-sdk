@@ -1,26 +1,117 @@
+<div align="center">
+
 # Nova Agent
 
-Turn a Spring Boot application into an LLM agent by annotating bean methods. Nova Agent runs a ReAct loop
-(LLM → tool calls → observations → repeat) over Spring AI, scanning your `@AgentSkill` methods at startup
-and exposing an `AgentService` you call from your own controllers.
+**Annotation-first AI Agents for Spring Boot.**
+**Turn your beans into tools — run ReAct loops on Spring AI.**
 
-- **Java 17+**
-- **Spring Boot 3.2.x** and **Spring AI 2.0.0 GA** (via `spring-ai-bom`)
-- **Reactor** streaming (`Flux<AgentEvent>`) for SSE controllers
-- **Micrometer** metrics and pluggable observability
-- **Pluggable SPIs**: `AgentExecutor`, `SessionStore`, `SkillGuard`, `AgentEventListener`, `LlmClient`
+[![Java](https://img.shields.io/badge/Java-17+-ED8B00?logo=openjdk&logoColor=white)](#)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.2+-6DB33F?logo=springboot&logoColor=white)](#)
+[![Spring AI](https://img.shields.io/badge/Spring%20AI-2.0%20GA-6DB33F?logo=spring&logoColor=white)](#)
+[![License](https://img.shields.io/badge/License-Apache%202.0-007EC6)](#license)
+[![Maven Central](https://img.shields.io/badge/Maven%20Central-coming%20soon-lightgrey)](#)
+[![CI](https://img.shields.io/badge/CI-coming%20soon-lightgrey)](#)
 
-## Modules
+</div>
 
-| Module | Purpose |
-| --- | --- |
-| `nova-agent-core` | Annotations, JSON-Schema generation, skill registry, events, SPIs. No Spring dependencies. |
-| `nova-agent-spring-boot-starter` | Auto-configuration, Spring AI adapter, in-memory session store, Micrometer + logging listeners. |
-| `examples/refund-demo` | A runnable Spring Boot app with three skills and an SSE endpoint. |
+Nova Agent scans your `@AgentSkill` methods at startup, derives their JSON Schemas from
+Java types, and drives a **Reason + Act loop** (LLM → tool calls → observations → repeat)
+over [Spring AI](https://docs.spring.io/spring-ai/). You write ordinary Spring beans and
+call an injected `AgentService`. Nova handles the rest: streaming, memory, timeouts,
+parallel tool calls, retries, metrics, and authorization.
 
-## 5-minute quickstart
+```java
+@Service
+class OrderSkills {
 
-**1. Add the starter** (and an OpenAI model starter) to your Spring Boot app:
+    @AgentSkill(description = "Refund an order by id")
+    public String refund(@Param(description = "order id") String orderId) {
+        return "refunded:" + orderId;        // ← plain business logic
+    }
+}
+```
+
+That bean is now a tool an LLM can call. No handlers, no function wrappers, no glue code.
+
+---
+
+## Why Nova Agent?
+
+Most agent frameworks make you hand-wire tools, schemas, prompts, and an event loop.
+Nova Agent treats your existing Spring application as the source of truth:
+
+- **Annotation-first** — a single `@AgentSkill` describes a tool; parameters and return
+  types become a JSON Schema automatically.
+- **Zero boilerplate** — no `FunctionCallback`, no manual schema JSON, no orchestration
+  code. Annotate a bean, inject `AgentService`, ship.
+- **Production ready** — bounded parallelism, per-skill timeouts, retries, error
+  policies (`RETURN_TO_MODEL` / `FAIL_FAST`), session memory, and authorization guards.
+- **Spring-native** — built on Spring Boot 3.2 and Spring AI 2.0, with auto-configuration
+  and `@ConditionalOnMissingBean` SPIs that back off the moment you supply your own.
+- **OpenAI-compatible** — runs against any Spring AI model: OpenAI, Azure OpenAI, Ollama,
+  Anthropic, and more.
+
+> If your business logic already lives in Spring beans, Nova Agent turns it into an agent
+> without rewiring your codebase.
+
+---
+
+## Features
+
+✅ **Annotation-driven Skills** — `@AgentSkill`, `@Param`, `@AgentSkillGroup`, `@Example`
+✅ **Automatic JSON Schema Generation** — records, enums, generics, `Optional<T>`, `Map`, arrays
+✅ **Spring AI Integration** — OpenAI / Ollama / Azure / any Spring AI provider
+✅ **Streaming Responses** — `Flux<AgentEvent>` for SSE controllers
+✅ **Session Memory** — per-session history with TTL + rolling message window
+✅ **ReAct Loop** — LLM ⇄ tool calls ⇄ observations, with bounded turns
+✅ **Parallel Tool Calls** — multiple skills per turn, bounded & timeout-protected
+✅ **Tool Guard** — hide skills per user and authorize each invocation (`SkillGuard`)
+✅ **Error Policies** — feed errors back to the model, or fail fast on irreversible skills
+✅ **Pluggable SPI** — swap the executor, store, guard, LLM client, and listeners
+✅ **Observability** — Micrometer metrics + a structured event stream (OTel / Langfuse-ready)
+
+---
+
+## Architecture
+
+```
+ ┌─────────────────────────────────────────────────────────────┐
+ │                      Your Spring Boot App                    │
+ │                                                              │
+ │   Controller ──▶ AgentService                                │
+ │                     │                                        │
+ │                     ▼                                        │
+ │            ┌──────────────────┐       OpenAI / Ollama        │
+ │   memory   │   ReAct Executor │──────▶  (any Spring AI model)│
+ │   ◀──────  │  LLM ⇄ Tool calls│◀──────   tool-calls / text   │
+ │            └────────┬─────────┘                              │
+ │                     │                                        │
+ │      ┌──────────────┼──────────────┐                         │
+ │      ▼              ▼              ▼                         │
+ │  SessionStore   SkillGuard    Observability                  │
+ │  (history/TTL)  (authorize)   (Micrometer / logs)            │
+ │                     │                                        │
+ │                     ▼                                        │
+ │            ┌──────────────────┐                              │
+ │            │  Tool Registry   │   ← @AgentSkill methods,     │
+ │            │   JSON Schemas   │     discovered at startup     │
+ │            └────────┬─────────┘                              │
+ │                     ▼                                        │
+ │            Your @Service beans  (plain Java business code)   │
+ └─────────────────────────────────────────────────────────────┘
+```
+
+`nova-agent-core` holds the framework (annotations, schema, registry, events, SPIs) with
+**no Spring dependency**. `nova-agent-spring-boot-starter` adds auto-configuration, the
+Spring AI adapter, an in-memory session store, and the Micrometer + logging listeners.
+
+---
+
+## Quick Start
+
+Up and running in under three minutes.
+
+**1. Add the starter** — plus an OpenAI model starter and WebFlux for SSE:
 
 ```xml
 <dependency>
@@ -38,9 +129,7 @@ and exposing an `AgentService` you call from your own controllers.
 </dependency>
 ```
 
-The version is managed by the `spring-ai-bom` (2.0.0); pull Nova's parent BOM or set the version explicitly.
-
-**2. Configure an LLM provider** in `application.yml`:
+**2. Configure a model** in `application.yml`:
 
 ```yaml
 spring:
@@ -58,23 +147,20 @@ nova:
       You are a helpful customer-support agent. Call skills when needed.
 ```
 
-**3. Annotate a bean** — each `@AgentSkill` method becomes a tool the model can call:
+**3. Annotate a skill** — each `@AgentSkill` method becomes a callable tool:
 
 ```java
 @Service
 class OrderSkills {
 
-    private final Map<String, String> db = new ConcurrentHashMap<>();
-
     @AgentSkill(description = "Refund an order by id")
     public String refund(@Param(description = "order id") String orderId) {
-        // your business logic
         return "refunded:" + orderId;
     }
 }
 ```
 
-**4. Call the agent from a controller:**
+**4. Expose the agent** and start chatting:
 
 ```java
 @RestController
@@ -93,61 +179,252 @@ class ChatController {
 }
 ```
 
-`POST /agent/chat` now streams `AgentEvent`s as Server-Sent Events. See
-[`examples/refund-demo`](examples/refund-demo) for the complete runnable app.
+> **Compile flag:** Nova reads real parameter names, so build with `-parameters`
+> (the parent POM sets `<parameters>true</parameters>` for you). Without it, annotate each
+> parameter with `@Param(name = "...")` — or the app fails fast with a clear message.
 
-## Compile flag
+---
 
-Nova reads real parameter names, so compile with `-parameters`. The parent POM's
-`maven-compiler-plugin` already sets `<parameters>true</parameters>`. If you build
-without it, annotate every parameter with `@Param(name = "...")` or the app will
-fail to start with a clear message.
+## Example
 
-## Events you'll see on the stream
+A complete request → response, end to end:
 
-`AgentEvent` is a sealed interface. The executor emits (in order):
+```bash
+curl -N -X POST http://localhost:8080/agent/chat \
+  -H "Content-Type: application/json" \
+  -d '{"sessionId":"s1","prompt":"Please refund order ORD-42"}'
+```
+
+The SSE stream (`-N` disables buffering) emits a tree of events per turn:
+
+```
+data:{"type":"TOOL_CALL_START","skillName":"refund","args":{"orderId":"ORD-42"}}
+data:{"type":"TOOL_CALL_END","skillName":"refund","result":"refunded:ORD-42","durationMs":7}
+data:{"type":"TOKEN_DELTA","text":"Done!"}
+data:{"type":"TOKEN_DELTA","text":" I've refunded order ORD-42."}
+data:{"type":"FINISHED","turns":1,"usage":{"input":120,"output":18}}
+```
+
+Prefer blocking? Call `agent.chat(sessionId, prompt)` and get a `ChatResponse` once the
+loop completes — no streaming.
+
+A full runnable app (three skills + SSE controller) lives in
+[`examples/refund-demo`](examples/refund-demo).
+
+---
+
+## Modules
+
+| Module | Purpose |
+| --- | --- |
+| **`nova-agent-core`** | Annotations, JSON-Schema generation, skill registry, events, and SPIs. **No Spring dependencies.** |
+| **`nova-agent-spring-boot-starter`** | Auto-configuration, the Spring AI adapter, an in-memory session store, and the Micrometer + logging listeners. |
+| **`examples/refund-demo`** | A runnable Spring Boot app with three skills and an SSE endpoint. |
+
+---
+
+## How It Works
+
+Nova Agent runs a **ReAct** loop: the model reasons about which tool to call, the
+executor invokes it, the result is fed back as an *observation*, and the loop repeats
+until the model answers without requesting a tool (or `max-turns` is hit).
+
+```
+Controller     AgentService        ReAct Executor              LLM               Skill (@AgentSkill)
+   │  POST prompt │                    │                        │                       │
+   │─────────────▶│ streamChat(session)│                        │                       │
+   │              │───────────────────▶│                        │                       │
+   │              │                    │  tools + history       │                       │
+   │              │                    │───────────────────────▶│                       │
+   │              │                    │   "call refund(ORD-42)"│                       │
+   │              │                    │◀───────────────────────│                       │
+   │              │                    │  ToolCallStart         │                       │
+   │              │                    │  invoke(orderId) ─────────────────────────────▶│
+   │              │                    │  ToolCallEnd(result)◀──────────────────────────│
+   │              │                    │  feed observation      │                       │
+   │              │                    │───────────────────────▶│                       │
+   │              │                    │   final answer         │                       │
+   │              │                    │◀───────────────────────│                       │
+   │  Flux<AgentEvent> (SSE)           │  Finished(turns, tokens)                        │
+   │◀─────────────│◀───────────────────│                                                │
+```
+
+Every step is surfaced as a typed `AgentEvent` on the stream:
 
 | Event | Meaning |
 | --- | --- |
-| `TokenDelta(text)` | A chunk of assistant text (streaming). |
-| `AssistantMessage(content, toolCalls)` | The assistant's full message + any requested tool calls. |
+| `TokenDelta(text)` | A streamed chunk of assistant text. |
+| `AssistantMessage(content, toolCalls)` | The full message + any requested tool calls. |
 | `ToolCallStart(id, skillName, args)` | A skill is about to run. |
 | `ToolCallEnd(id, skillName, result, error, durationMs)` | A skill finished (or threw). |
 | `Finished(finalAnswer, turns, usage)` | Normal completion. |
-| `Failed(reason, cause)` | Loop failed (e.g. `MAX_TURNS`, `FAIL_FAST:<skill>`). |
+| `Failed(reason, cause)` | Loop failed (`MAX_TURNS`, `FAIL_FAST:<skill>`). |
 | `Cancelled` | The stream was cancelled. |
 
-For a non-streaming call, use `agent.chat(prompt)` or `agent.chat(sessionId, prompt)` which return a
-`ChatResponse` after the loop completes.
+---
 
-## Configuration reference
+## Configuration
 
 All keys live under the `nova.agent.*` prefix. Defaults are shown.
 
 ```yaml
 nova:
   agent:
-    max-turns: 8                 # cap on ReAct iterations
-    parallel-tool-calls: 8       # max concurrent skill executions per turn
+    max-turns: 8                     # cap on ReAct iterations
+    parallel-tool-calls: 8           # max concurrent skill executions per turn
     system-prompt: "You are a helpful Nova Agent. Call skills when needed."
     session:
-      store: in-memory           # only built-in store today
-      ttl: 30m                   # session TTL (Caffeine expiry)
-      max-messages: 50           # rolling message window per session
+      store: in-memory               # built-in store (swap via SessionStore SPI)
+      ttl: 30m                       # session TTL (Caffeine expiry)
+      max-messages: 50               # rolling message window per session
     streaming:
       enabled: true
     executor:
-      thread-pool-size: 16       # core pool size for the executor's per-turn workers
+      thread-pool-size: 16           # core pool for per-turn workers
     tool:
-      timeout: 30s               # default per-skill timeout (overridable via @AgentSkill(timeoutMs=...))
+      timeout: 30s                   # default per-skill timeout (override: @AgentSkill(timeoutMs=...))
     logging:
-      enabled: true              # toggle the built-in INFO logging listener
+      enabled: true                  # toggle the built-in INFO logging listener
 ```
 
-## Next
+| Key | Controls |
+| --- | --- |
+| `max-turns` | Safety cap on reasoning iterations before `Failed("MAX_TURNS")`. |
+| `parallel-tool-calls` | How many skills may run concurrently within one turn. |
+| `session.ttl` / `session.max-messages` | Memory bounds: inactivity expiry and rolling history window. |
+| `tool.timeout` | Per-skill wall clock; overridable per skill via `timeoutMs`. |
+| `logging.enabled` | Turn the built-in INFO logging listener on/off. |
 
-- [Getting started guide](docs/getting-started.md) — fuller setup, running the demo, troubleshooting.
-- [Annotations reference](docs/annotations.md) — every annotation, the supported-type table, and JSON Schema examples.
-- [Extending Nova: SPIs](docs/extending.md) — `@Bean` overrides for executor, session store, guard, listeners, LLM client.
-- [Security: implementing SkillGuard](docs/security.md) — hide skills per user and enforce ownership.
-- [Observability: metrics & tracing](docs/observability.md) — the metric names/tags, span tree, logging listener, custom listeners.
+---
+
+## Extension Points
+
+Every moving part is a Spring bean registered with `@ConditionalOnMissingBean`.
+Declare your own `@Bean` of the same type and the auto-configuration backs off.
+
+| SPI | Package | Default impl | Override to… |
+| --- | --- | --- | --- |
+| `AgentExecutor` | `io.nova.agent.spi` | `SpringAiAgentExecutor` | Replace the loop (chain-of-thought, human-in-the-loop, evaluation recorder). |
+| `SessionStore` | `io.nova.agent.spi` | `InMemorySessionStore` (Caffeine) | Persist sessions to JDBC, Redis, or a custom cache. |
+| `SkillGuard` | `io.nova.agent.spi` | `AllowAllSkillGuard` | Hide skills per user and authorize each invocation (RBAC / ownership). |
+| `AgentEventListener` | `io.nova.agent.event` | `Logging` + `Metrics` listeners | Add audit, push to a frontend, or ship to an external sink. |
+| `LlmClient` | `io.nova.agent.spring.executor.llm` | `SpringAiLlmClient` (+ retry) | Talk to a non-Spring-AI provider, add caching, or PII scrubbing. |
+
+```java
+@Configuration
+public class NovaOverrides {
+
+    // Persistent sessions → JDBC
+    @Bean
+    public SessionStore novaSessionStore(DataSource ds, ObjectMapper m, NovaAgentProperties p) {
+        return new JdbcSessionStore(ds, m, p.getSession().getMaxMessages());
+    }
+
+    // RBAC over which skills each user may call
+    @Bean
+    public SkillGuard novaSkillGuard(UserRoleResolver roles) {
+        return new RoleBasedSkillGuard(roles);
+    }
+
+    // Audit successful skill calls alongside the built-in listeners
+    @Bean
+    public AgentEventListener auditListener(AuditClient audit) {
+        return new AuditAgentEventListener(audit);
+    }
+}
+```
+
+You can replace **every** component — the executor, store, guard, LLM client, and all
+listeners — without touching Nova's internals. See [`docs/extending.md`](docs/extending.md).
+
+---
+
+## Observability
+
+Nova Agent emits a structured `AgentEvent` stream and feeds every event to its listeners.
+Ship metrics, logs, and traces to your existing stack.
+
+- 📊 **Micrometer metrics** — auto-registered when a `MeterRegistry` exists (add Actuator).
+  Counters (`nova.agent.chat`, `nova.agent.turn`, `nova.agent.llm.tokens`), a distribution
+  summary for turns-per-chat, and a timer per skill call
+  (`nova.agent.tool.call`, tagged `skill` + `outcome=success|error|denied`).
+- 📈 **OpenTelemetry / Langfuse** — metrics export via any Micrometer backend (Prometheus,
+  OTLP, Datadog). The event stream maps directly to a span tree
+  (`chat → turn → llm.call / tool.call`); native OTel span emission is on the roadmap.
+- 🪵 **Structured logging** — a built-in listener logs tool calls, completions, and failures
+  at INFO, gated by `nova.agent.logging.enabled`.
+- 🔍 **Custom listeners** — implement `AgentEventListener` to push events to an audit store,
+  a WebSocket, or a frontend live feed.
+
+```bash
+# Read a metric straight from Actuator
+curl -s localhost:8080/actuator/metrics/nova.agent.tool.call | jq .
+```
+
+---
+
+## Documentation
+
+| Guide | What's inside |
+| --- | --- |
+| 🚀 [Getting Started](docs/getting-started.md) | Fuller setup, running the demo, troubleshooting. |
+| 🏷️ [Annotations Reference](docs/annotations.md) | Every annotation, the supported-type table, JSON Schema examples. |
+| 🧩 [Extending Nova (SPIs)](docs/extending.md) | `@Bean` overrides for executor, store, guard, listeners, LLM client. |
+| 🔐 [Security (SkillGuard)](docs/security.md) | Hide skills per user and enforce ownership. |
+| 📊 [Observability](docs/observability.md) | Metric names/tags, span tree, logging listener, custom listeners. |
+
+---
+
+## Roadmap
+
+**Shipped**
+
+- [x] Annotation Skills (`@AgentSkill`, `@Param`, `@Example`)
+- [x] Automatic JSON Schema Generation
+- [x] Streaming Chat (`Flux<AgentEvent>`)
+- [x] Session Memory (in-memory, Caffeine)
+- [x] Micrometer Metrics
+- [x] Pluggable SPI (executor / store / guard / LLM / listeners)
+- [x] Tool Guard (RBAC via `SkillGuard`)
+
+**In progress / planned**
+
+- [ ] Persistent Session Store (JDBC / Redis)
+- [ ] Native OpenTelemetry Spans
+- [ ] MCP Support
+- [ ] Multi-Agent / Handoff
+- [ ] Workflow Engine
+- [ ] Human-in-the-loop
+- [ ] RAG
+- [ ] Agent Evaluation
+
+---
+
+## Contributing
+
+Contributions are welcome — bug reports, fixes, features, and docs all count.
+
+1. **Fork & clone** the repo.
+2. **Build** from the root: `mvn -q -DskipTests=false clean install`.
+3. **Run the demo**: `mvn -pl examples/refund-demo spring-boot:run`.
+4. **Branch** off `main`, keep commits focused, and **add tests** for new behavior.
+5. **Open a PR** describing the change and the motivation.
+
+Guidelines:
+
+- Keep the framework dependency-free in `nova-agent-core` — Spring stays in the starter.
+- Preserve the `-parameters` compile flag and fail-fast startup diagnostics.
+- Follow the existing style: records over getters, interfaces over classes, clear Javadoc.
+- Document SPI changes in [`docs/extending.md`](docs/extending.md).
+
+---
+
+## License
+
+Nova Agent is released under the **[Apache License 2.0](LICENSE)**.
+
+<div align="center">
+
+<sub>Built for Java developers who want agents that feel like the rest of their Spring app.</sub>
+
+</div>

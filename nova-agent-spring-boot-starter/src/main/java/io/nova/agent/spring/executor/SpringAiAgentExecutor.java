@@ -18,18 +18,26 @@ import io.nova.agent.spring.executor.llm.LlmClient;
 import io.nova.agent.spring.executor.llm.LlmResponse;
 import io.nova.agent.spring.executor.llm.ToolCallDto;
 import io.nova.agent.spring.executor.llm.ToolSpec;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 public class SpringAiAgentExecutor implements AgentExecutor {
+    private static final Logger log = LoggerFactory.getLogger(SpringAiAgentExecutor.class);
+
     private final LlmClient llm;
     private final SkillRegistry registry;
     private final SessionStore sessions;
     private final SkillGuard guard;
     private final List<AgentEventListener> listeners;
+    private final ObjectMapper mapper;
     private final String systemPrompt;
     private final int maxTurns;
     private final int parallelToolCalls;
@@ -39,8 +47,17 @@ public class SpringAiAgentExecutor implements AgentExecutor {
                                  SkillGuard guard, List<AgentEventListener> listeners,
                                  String systemPrompt, int maxTurns, int parallelToolCalls,
                                  long defaultTimeoutMs) {
+        this(llm, registry, sessions, guard, listeners, new ObjectMapper(),
+                systemPrompt, maxTurns, parallelToolCalls, defaultTimeoutMs);
+    }
+
+    public SpringAiAgentExecutor(LlmClient llm, SkillRegistry registry, SessionStore sessions,
+                                 SkillGuard guard, List<AgentEventListener> listeners,
+                                 ObjectMapper mapper,
+                                 String systemPrompt, int maxTurns, int parallelToolCalls,
+                                 long defaultTimeoutMs) {
         this.llm = llm; this.registry = registry; this.sessions = sessions;
-        this.guard = guard; this.listeners = listeners;
+        this.guard = guard; this.listeners = listeners; this.mapper = mapper;
         this.systemPrompt = systemPrompt; this.maxTurns = maxTurns;
         this.parallelToolCalls = parallelToolCalls; this.defaultTimeoutMs = defaultTimeoutMs;
     }
@@ -66,10 +83,17 @@ public class SpringAiAgentExecutor implements AgentExecutor {
         long inputTokens = 0, outputTokens = 0;
         int turn = 0;
         String lastContent = "";
+        if (log.isInfoEnabled()) {
+            log.info("[session={}] Agent chat start prompt=\"{}\" visibleSkills={}",
+                    ctx.sessionId(), truncate(req.prompt(), 160),
+                    registry.all().stream().map(SkillDescriptor::name).toList());
+        }
         while (turn < maxTurns) {
             turn++;
             List<ToolSpec> tools = visibleToolSpecs(ctx);
+            long llmStart = System.nanoTime();
             LlmResponse resp = llm.call(systemPrompt, session.messages(), req.prompt(), tools);
+            long llmDurationMs = (System.nanoTime() - llmStart) / 1_000_000;
             inputTokens += resp.inputTokens();
             outputTokens += resp.outputTokens();
             if (!resp.content().isEmpty()) {
@@ -77,12 +101,22 @@ public class SpringAiAgentExecutor implements AgentExecutor {
                 publish(sink, new AgentEvent.TokenDelta(resp.content()), ctx);
             }
             if (!resp.wantsTools()) {
+                if (log.isInfoEnabled()) {
+                    log.info("[session={} turn={}] LLM final answer tokens=in:{}/out:{} duration={}ms answer=\"{}\"",
+                            ctx.sessionId(), turn, resp.inputTokens(), resp.outputTokens(), llmDurationMs,
+                            truncate(resp.content(), 160));
+                }
                 publish(sink, new AgentEvent.Finished(resp.content(), turn, new TokenUsage(inputTokens, outputTokens)), ctx);
                 session.add(new Message(Role.ASSISTANT, resp.content()));
                 sessions.save(session);
                 return;
             }
             List<ToolCallDto> calls = resp.toolCalls();
+            if (log.isInfoEnabled()) {
+                log.info("[session={} turn={}] LLM requests {} tool call(s) tokens=in:{}/out:{} duration={}ms decisions={}",
+                        ctx.sessionId(), turn, calls.size(), resp.inputTokens(), resp.outputTokens(), llmDurationMs,
+                        calls.stream().map(c -> c.name() + "(" + c.args() + ")").collect(Collectors.toList()));
+            }
             java.util.concurrent.ExecutorService pool =
                     java.util.concurrent.Executors.newFixedThreadPool(Math.max(1, Math.min(parallelToolCalls, calls.size())));
             List<java.util.concurrent.Future<ToolCallOutcome>> futures = new ArrayList<>();
@@ -116,6 +150,15 @@ public class SpringAiAgentExecutor implements AgentExecutor {
                 publish(sink, new AgentEvent.ToolCallStart(tc.id(), tc.name(), tc.args()), ctx);
                 publish(sink, new AgentEvent.ToolCallEnd(tc.id(), tc.name(), outcome.resultForEvent(),
                         outcome.error(), outcome.durationMs()), ctx);
+                if (log.isInfoEnabled()) {
+                    log.info("[session={} turn={}] Tool {} args={} -> {} duration={}ms{}",
+                            ctx.sessionId(), turn, tc.name(), tc.args(),
+                            outcome.error() == null ? "success" : "error:" + outcome.error().getClass().getSimpleName(),
+                            outcome.durationMs(),
+                            outcome.error() == null
+                                    ? " result=" + truncate(String.valueOf(outcome.resultForEvent()), 200)
+                                    : " observation=" + truncate(outcome.observation().render(), 200));
+                }
                 observations.add(new Message.ToolObservation(tc.id(), tc.name(),
                         outcome.observation().render(), outcome.observation().error()));
                 if (outcome.error() != null) {
@@ -130,24 +173,44 @@ public class SpringAiAgentExecutor implements AgentExecutor {
             // Cancel any still-pending futures so the pool can terminate.
             for (var f : futures) f.cancel(true);
             if (failFast != null) {
+                log.warn("[session={} turn={}] FAIL_FAST on skill {} -> aborting chat",
+                        ctx.sessionId(), turn, failFastSkillName);
                 publish(sink, new AgentEvent.Failed("FAIL_FAST:" + failFastSkillName, failFast.error()), ctx);
                 return;
             }
             session.add(new Message(Role.ASSISTANT, resp.content(), observations));
             sessions.save(session);
         }
+        log.warn("[session={} turn={}] MAX_TURNS (={}) reached without a final answer",
+                ctx.sessionId(), turn, maxTurns);
         publish(sink, new AgentEvent.Failed("MAX_TURNS", null), ctx);
         if (!lastContent.isEmpty()) {
             publish(sink, new AgentEvent.Finished(lastContent, turn, new TokenUsage(inputTokens, outputTokens)), ctx);
         }
     }
 
+    private static String truncate(String s, int max) {
+        if (s == null) return "";
+        return s.length() <= max ? s : s.substring(0, max) + "…(" + s.length() + " chars)";
+    }
+
     private List<ToolSpec> visibleToolSpecs(AgentContext ctx) {
         List<ToolSpec> out = new ArrayList<>();
         for (SkillDescriptor d : guard.visibleSkills(ctx, registry.all())) {
-            out.add(new ToolSpec(d.name(), d.description(), d.inputSchema().toString()));
+            out.add(new ToolSpec(d.name(), d.description(), serializeSchema(d)));
         }
         return out;
+    }
+
+    private String serializeSchema(SkillDescriptor d) {
+        try {
+            return mapper.writeValueAsString(d.inputSchema());
+        } catch (JsonProcessingException e) {
+            // A JsonSchema record should always serialize cleanly with the default ObjectMapper;
+            // if it doesn't, that's a bug in the generator, not in user input.
+            throw new IllegalStateException(
+                    "Failed to serialize input schema for skill '" + d.name() + "'", e);
+        }
     }
 
     private void publish(Sinks.Many<AgentEvent> sink, AgentEvent e, AgentContext ctx) {

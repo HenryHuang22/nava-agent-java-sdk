@@ -1,12 +1,23 @@
 package io.nova.agent.schema;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.util.List;
 import java.util.Map;
 
+/**
+ * A JSON Schema document. Serialized by Jackson to the wire format that LLM tool-calling
+ * expects; null / empty fields are omitted so the output stays compact.
+ *
+ * <p>{@code enumValues} maps to the {@code "enum"} JSON key (the Java identifier is
+ * reserved). All other field names align with the JSON Schema spec.
+ */
+@JsonInclude(JsonInclude.Include.NON_EMPTY)
 public record JsonSchema(
         String type,
         String format,
-        List<String> enumValues,
+        @JsonProperty("enum") List<String> enumValues,
         String description,
         Map<String, JsonSchema> properties,
         List<String> required,

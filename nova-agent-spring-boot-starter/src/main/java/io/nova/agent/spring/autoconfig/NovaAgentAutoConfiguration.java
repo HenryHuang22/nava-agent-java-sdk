@@ -7,6 +7,7 @@ import io.nova.agent.schema.JsonSchemaGenerator;
 import io.nova.agent.service.AgentService;
 import io.nova.agent.service.DefaultAgentService;
 import io.nova.agent.skill.InMemorySkillRegistry;
+import io.nova.agent.skill.SkillDescriptor;
 import io.nova.agent.skill.SkillRegistry;
 import io.nova.agent.spi.AgentExecutor;
 import io.nova.agent.spi.SessionStore;
@@ -20,18 +21,24 @@ import io.nova.agent.spring.guard.AllowAllSkillGuard;
 import io.nova.agent.spring.observability.MetricsAgentEventListener;
 import io.nova.agent.spring.scan.SkillBeanPostProcessor;
 import io.nova.agent.spring.session.InMemorySessionStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Configuration
 @EnableConfigurationProperties(NovaAgentProperties.class)
 public class NovaAgentAutoConfiguration {
+    private static final Logger log = LoggerFactory.getLogger(NovaAgentAutoConfiguration.class);
 
     @Bean
     @ConditionalOnMissingBean
@@ -49,6 +56,21 @@ public class NovaAgentAutoConfiguration {
     @ConditionalOnMissingBean
     public SkillRegistry novaSkillRegistry(SkillBeanPostProcessor scanner) {
         return new InMemorySkillRegistry(scanner.getDescriptors());
+    }
+
+    /**
+     * Logs the discovered skills once the application is ready, so the decision chain is
+     * traceable from startup. Runs after every skill bean has been post-processed, so
+     * {@link SkillBeanPostProcessor#getDescriptors()} is complete.
+     */
+    @Bean
+    @ConditionalOnMissingBean(name = "novaSkillRegistrationLogger")
+    public ApplicationListener<ApplicationReadyEvent> novaSkillRegistrationLogger(SkillRegistry registry) {
+        return event -> {
+            var all = registry.all();
+            String names = all.stream().map(SkillDescriptor::name).collect(Collectors.joining(", "));
+            log.info("Nova Agent registered {} skill(s): [{}]", all.size(), names);
+        };
     }
 
     @Bean
@@ -73,9 +95,9 @@ public class NovaAgentAutoConfiguration {
     @ConditionalOnMissingBean
     public AgentExecutor novaAgentExecutor(LlmClient llm, SkillRegistry registry, SessionStore sessions,
                                            SkillGuard guard, List<AgentEventListener> listeners,
-                                           NovaAgentProperties props) {
+                                           ObjectMapper mapper, NovaAgentProperties props) {
         return new SpringAiAgentExecutor(
-                new RetryableLlmClient(llm), registry, sessions, guard, listeners,
+                new RetryableLlmClient(llm), registry, sessions, guard, listeners, mapper,
                 props.getSystemPrompt(), props.getMaxTurns(), props.getParallelToolCalls(),
                 props.getTool().getTimeout().toMillis());
     }

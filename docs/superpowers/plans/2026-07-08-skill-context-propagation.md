@@ -851,21 +851,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 ```
 
-把现有 `novaAgentExecutor` 方法替换为（尾部传入 flag）：
-
-```java
-    @Bean
-    @ConditionalOnMissingBean
-    public AgentExecutor novaAgentExecutor(LlmClient llm, SkillRegistry registry, SessionStore sessions,
-                                           SkillGuard guard, List<AgentEventListener> listeners,
-                                           ObjectMapper mapper, NovaAgentProperties props) {
-        return new SpringAiAgentExecutor(
-                new RetryableLlmClient(llm), registry, sessions, guard, listeners, mapper,
-                props.getSystemPrompt(), props.getMaxTurns(), props.getParallelToolCalls(),
-                props.getTool().getTimeout().toMillis(),
-                props.getContextPropagation().isEnabled());
-    }
-```
+**`novaAgentExecutor` 传 flag —— 已在 Task 2（commit a81bb8c）完成。** Task 2 修改 executor 构造器签名时，为保持编译通过同时把 `NovaAgentAutoConfiguration.novaAgentExecutor` 的调用改为传入 `props.getContextPropagation().isEnabled()`（正是本步的目标写法）。**Task 5 不再编辑 `novaAgentExecutor`** —— 若当前代码已是该写法则跳过；仅在意外情况下才纠正。
 
 在类底部（最后一个 `@Bean` 之后）追加条件嵌套配置 + registrar bean：
 

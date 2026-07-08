@@ -1,5 +1,7 @@
 package io.nova.agent.spring.executor;
 
+import io.micrometer.context.ContextSnapshot;
+import io.micrometer.context.ContextSnapshotFactory;
 import io.nova.agent.annotation.ErrorPolicy;
 import io.nova.agent.event.AgentContext;
 import io.nova.agent.event.AgentEvent;
@@ -43,24 +45,41 @@ public class SpringAiAgentExecutor implements AgentExecutor {
     private final int parallelToolCalls;
     private final long defaultTimeoutMs;
 
+    private static final ContextSnapshotFactory SNAPSHOT_FACTORY =
+            ContextSnapshotFactory.builder().build();
+
+    private final boolean contextPropagation;
+
     public SpringAiAgentExecutor(LlmClient llm, SkillRegistry registry, SessionStore sessions,
                                  SkillGuard guard, List<AgentEventListener> listeners,
                                  String systemPrompt, int maxTurns, int parallelToolCalls,
                                  long defaultTimeoutMs) {
         this(llm, registry, sessions, guard, listeners, new ObjectMapper(),
-                systemPrompt, maxTurns, parallelToolCalls, defaultTimeoutMs);
+                systemPrompt, maxTurns, parallelToolCalls, defaultTimeoutMs, false);
+    }
+
+    public SpringAiAgentExecutor(LlmClient llm, SkillRegistry registry, SessionStore sessions,
+                                 SkillGuard guard, List<AgentEventListener> listeners,
+                                 String systemPrompt, int maxTurns, int parallelToolCalls,
+                                 long defaultTimeoutMs, boolean contextPropagation) {
+        this(llm, registry, sessions, guard, listeners, new ObjectMapper(),
+                systemPrompt, maxTurns, parallelToolCalls, defaultTimeoutMs, contextPropagation);
     }
 
     public SpringAiAgentExecutor(LlmClient llm, SkillRegistry registry, SessionStore sessions,
                                  SkillGuard guard, List<AgentEventListener> listeners,
                                  ObjectMapper mapper,
                                  String systemPrompt, int maxTurns, int parallelToolCalls,
-                                 long defaultTimeoutMs) {
+                                 long defaultTimeoutMs, boolean contextPropagation) {
         this.llm = llm; this.registry = registry; this.sessions = sessions;
         this.guard = guard; this.listeners = listeners; this.mapper = mapper;
         this.systemPrompt = systemPrompt; this.maxTurns = maxTurns;
         this.parallelToolCalls = parallelToolCalls; this.defaultTimeoutMs = defaultTimeoutMs;
+        this.contextPropagation = contextPropagation;
     }
+
+    /** Package-private test seam. */
+    boolean contextPropagation() { return contextPropagation; }
 
     @Override
     public Flux<AgentEvent> execute(AgentRequest req) {
@@ -68,9 +87,12 @@ public class SpringAiAgentExecutor implements AgentExecutor {
         AgentContext ctx = req.context() != null ? req.context()
                 : new AgentContext(req.sessionId(), java.util.Map.of());
         Sinks.Many<AgentEvent> sink = Sinks.many().unicast().onBackpressureBuffer();
+        // Captured eagerly on the calling (request) thread BEFORE the deferred runLoop, so that
+        // registered thread-locals (e.g. SecurityContextHolder) ride along to the pool threads.
+        final ContextSnapshot snapshot = contextPropagation ? SNAPSHOT_FACTORY.captureAll() : null;
         return Flux.defer(() -> {
             try {
-                runLoop(req, session, ctx, sink);
+                runLoop(req, session, ctx, sink, snapshot);
             } catch (Throwable t) {
                 publish(sink, new AgentEvent.Failed("executor-error", t), ctx);
             }
@@ -79,7 +101,8 @@ public class SpringAiAgentExecutor implements AgentExecutor {
         });
     }
 
-    private void runLoop(AgentRequest req, Session session, AgentContext ctx, Sinks.Many<AgentEvent> sink) {
+    private void runLoop(AgentRequest req, Session session, AgentContext ctx,
+                         Sinks.Many<AgentEvent> sink, ContextSnapshot snapshot) {
         long inputTokens = 0, outputTokens = 0;
         int turn = 0;
         String lastContent = "";
@@ -125,7 +148,7 @@ public class SpringAiAgentExecutor implements AgentExecutor {
             for (ToolCallDto tc : calls) {
                 long timeoutMs = perSkillTimeoutMs(tc);
                 deadlines.add(nowNanos + timeoutMs * 1_000_000L);
-                futures.add(pool.submit(() -> invokeSkill(tc, ctx)));
+                futures.add(pool.submit(() -> invokeSkillWithContext(tc, ctx, snapshot)));
             }
             pool.shutdown();
 
@@ -226,6 +249,16 @@ public class SpringAiAgentExecutor implements AgentExecutor {
         var found = registry.find(tc.name());
         if (found.isPresent() && found.get().timeoutMs() > 0) return found.get().timeoutMs();
         return defaultTimeoutMs;
+    }
+
+    private ToolCallOutcome invokeSkillWithContext(ToolCallDto tc, AgentContext ctx,
+                                                  ContextSnapshot snapshot) {
+        if (snapshot == null) return invokeSkill(tc, ctx);
+        // Scope.close() (try-with-resources) restores the prior thread-local state, so pool
+        // threads are clean again after each task — no leakage across reused pool threads.
+        try (ContextSnapshot.Scope scope = snapshot.setThreadLocals()) {
+            return invokeSkill(tc, ctx);
+        }
     }
 
     private ToolCallOutcome invokeSkill(ToolCallDto tc, AgentContext ctx) {

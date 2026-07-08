@@ -99,7 +99,8 @@ public class NovaAgentAutoConfiguration {
         return new SpringAiAgentExecutor(
                 new RetryableLlmClient(llm), registry, sessions, guard, listeners, mapper,
                 props.getSystemPrompt(), props.getMaxTurns(), props.getParallelToolCalls(),
-                props.getTool().getTimeout().toMillis());
+                props.getTool().getTimeout().toMillis(),
+                props.getContextPropagation().isEnabled());
     }
 
     @Bean

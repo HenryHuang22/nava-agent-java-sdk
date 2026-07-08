@@ -1,0 +1,15 @@
+spring:
+  ai:
+    openai:
+      api-key: ${OPENAI_API_KEY}
+      chat:
+        options:
+          model: gpt-4o-mini
+nova:
+  agent:
+    max-turns: 6
+    system-prompt: |
+      You are a customer-support agent for refunds. Use the provided skills.
+    session:
+      ttl: 30m
+      max-messages: 30

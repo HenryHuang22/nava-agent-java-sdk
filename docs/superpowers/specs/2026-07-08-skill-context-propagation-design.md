@@ -32,7 +32,7 @@ futures.add(pool.submit(() -> invokeSkill(tc, ctx)));
 
 Spring / Reactor 的自动上下文传播只在 Reactor 自身 `Scheduler` 跨线程时生效，**不会**跨进这种手动 `ExecutorService.submit`。因此 `SecurityContextHolder` 等基于 `ThreadLocal` 的上下文在 pool 线程上是空的。这是 skill 里拿不到值的全部原因。
 
-依赖前提已满足：`io.micrometer:context-propagation` 已作为 `micrometer-observation` 的传递依赖存在于 starter（`nova-agent-spring-boot-starter/pom.xml:37`），无需新增三方依赖。
+依赖前提：`io.micrometer:context-propagation` 需显式声明——spring-boot 3.2.5 BOM **不管理**此 artifact，且 `micrometer-observation` 虽以 compile scope 引用它，但标记 `<optional>true</optional>` 故不传递给本模块。版本锁在父 POM 属性 `context-propagation.version=1.1.1`（与 `micrometer-observation:1.12.5` 内部引用版本一致；沿用本工程 `caffeine` 的属性化版本约定），starter 以 `${context-propagation.version}` 引用。`spring-security-core` 由 BOM 管理（→ 6.2.4），声明为 `optional`。
 
 ## 机制：捕获 → 恢复
 
@@ -150,7 +150,8 @@ Nova 不绑定任何具体名字；内置的只有 `SecurityContextThreadLocalAc
 | `NovaAgentProperties` | 新增 `ContextPropagation` 子配置（`enabled`，默认 `true`） |
 | 新增 `…spring.context.SecurityContextThreadLocalAccessor` | 条件内置 accessor |
 | 新增 `…spring.context.ContextPropagationRegistrar` | 收集并注册所有 `ThreadLocalAccessor` bean |
-| `nova-agent-spring-boot-starter/pom.xml` | 把 `io.micrometer:context-propagation` 显式声明为直接依赖（版本由 spring-boot BOM 管理） |
+| `pom.xml`（父 `nova-agent-parent`） | 加 `<context-propagation.version>1.1.1</context-propagation.version>` 属性 |
+| `nova-agent-spring-boot-starter/pom.xml` | 显式声明 `context-propagation`（`<version>${context-propagation.version}</version>`，Boot BOM 不管理）；`spring-security-core` 声明为 `optional`（BOM 管理版本） |
 
 `ContextSnapshotFactory` / `ContextSnapshot` / `ThreadLocalAccessor` / `ContextRegistry` 的确切 API 以 context-propagation 1.1.x（Spring Boot 3.2.5 对应版本）为准，实现时核对签名。
 

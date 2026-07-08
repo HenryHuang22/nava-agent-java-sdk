@@ -18,7 +18,7 @@
   - `ContextSnapshot.setThreadLocals()` → `ContextSnapshot.Scope`（`implements AutoCloseable`，`close()` 还原）
   - `ThreadLocalAccessor<V>`：`Object key()`、`V getValue()`、`void setValue(V)`、`void setValue()`（无参=清除）
   - `ContextRegistry.getInstance().registerThreadLocalAccessor(ThreadLocalAccessor<?>)` / `.removeThreadLocalAccessor(String key)` / `.getThreadLocalAccessors()`
-- 不新增 BOM 之外的第三方依赖：`context-propagation` 已传递存在（显式声明为直接依赖以便 main 代码引用 API）；`spring-security-core` 声明为 `optional`（仅本模块编译/测试用，不传递给用户）。
+- 不新增第三方依赖（除下述两条）。`spring-security-core`：由 spring-boot BOM 管理（→ 6.2.4），声明为 `optional`（仅本模块编译/测试用，不传递给用户），**不写 `<version>`**。`context-propagation`：**spring-boot 3.2.5 BOM 不管理此 artifact**（已核实 BOM 0 引用；micrometer-observation 1.12.5 以 `<optional>true</optional>` 引用 1.1.1，故不传递给本模块）——必须显式锁版本。沿用本工程对非 BOM 依赖的既有约定（参考 `caffeine`）：在父 POM `nova-agent-parent` 的 `<properties>` 定义 `<context-propagation.version>1.1.1</context-propagation.version>`，starter 中以 `<version>${context-propagation.version}</version>` 引用。`1.1.1` 是 micrometer-observation 1.12.5（Boot 3.2.5 拉入的版本）内部引用的版本。
 - **当前工程不是 git 仓库**（`Is a git repository: false`）。计划中 `git add` / `git commit` 步骤需先 `git init`；若不初始化，跳过 commit 步骤即可，其余步骤照常。
 
 ## File Structure
@@ -45,6 +45,7 @@
 
 **Files:**
 - Modify: `nova-agent-spring-boot-starter/pom.xml`
+- Modify: `pom.xml`（父 POM `nova-agent-parent`，加 `<context-propagation.version>` 属性）
 - Modify: `nova-agent-spring-boot-starter/src/main/java/io/nova/agent/spring/autoconfig/NovaAgentProperties.java`
 - Test: `nova-agent-spring-boot-starter/src/test/java/io/nova/agent/spring/autoconfig/NovaAgentPropertiesContextPropagationTest.java`
 
@@ -88,12 +89,19 @@ Expected: 编译失败 —— `getContextPropagation()` 不存在。
 
 - [ ] **Step 3: 加依赖**
 
-在 `nova-agent-spring-boot-starter/pom.xml` 的 `<dependencies>` 内（`micrometer-observation` 之后）追加：
+**3a.** 在父 POM `pom.xml`（`nova-agent-parent`）的 `<properties>` 块内（`<caffeine.version>` 之后）加：
+
+```xml
+        <context-propagation.version>1.1.1</context-propagation.version>
+```
+
+**3b.** 在 `nova-agent-spring-boot-starter/pom.xml` 的 `<dependencies>` 内（`micrometer-observation` 之后）追加：
 
 ```xml
         <dependency>
             <groupId>io.micrometer</groupId>
             <artifactId>context-propagation</artifactId>
+            <version>${context-propagation.version}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.security</groupId>
@@ -102,7 +110,7 @@ Expected: 编译失败 —— `getContextPropagation()` 不存在。
         </dependency>
 ```
 
-两处均不写 `<version>`（由 spring-boot BOM 管理）。
+`spring-security-core` 不写 `<version>`（由 spring-boot BOM 管理 → 6.2.4）；`context-propagation` 用父 POM 属性锁定（Boot 3.2.5 BOM 不管理它）。
 
 - [ ] **Step 4: 加配置属性**
 
@@ -136,7 +144,8 @@ Expected: PASS（2 tests）。
 - [ ] **Step 6: 提交**
 
 ```bash
-git add nova-agent-spring-boot-starter/pom.xml \
+git add pom.xml \
+  nova-agent-spring-boot-starter/pom.xml \
   nova-agent-spring-boot-starter/src/main/java/io/nova/agent/spring/autoconfig/NovaAgentProperties.java \
   nova-agent-spring-boot-starter/src/test/java/io/nova/agent/spring/autoconfig/NovaAgentPropertiesContextPropagationTest.java
 git commit -m "feat: add context-propagation dependency and nova.agent.context-propagation.enabled property"

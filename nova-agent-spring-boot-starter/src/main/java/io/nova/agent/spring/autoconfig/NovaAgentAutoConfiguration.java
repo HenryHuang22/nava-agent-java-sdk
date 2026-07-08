@@ -1,6 +1,7 @@
 package io.nova.agent.spring.autoconfig;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.context.ThreadLocalAccessor;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.nova.agent.event.AgentEventListener;
 import io.nova.agent.schema.JsonSchemaGenerator;
@@ -12,6 +13,8 @@ import io.nova.agent.skill.SkillRegistry;
 import io.nova.agent.spi.AgentExecutor;
 import io.nova.agent.spi.SessionStore;
 import io.nova.agent.spi.SkillGuard;
+import io.nova.agent.spring.context.ContextPropagationRegistrar;
+import io.nova.agent.spring.context.SecurityContextThreadLocalAccessor;
 import io.nova.agent.spring.event.LoggingAgentEventListener;
 import io.nova.agent.spring.executor.SpringAiAgentExecutor;
 import io.nova.agent.spring.executor.llm.LlmClient;
@@ -24,8 +27,11 @@ import io.nova.agent.spring.session.InMemorySessionStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationListener;
@@ -120,5 +126,30 @@ public class NovaAgentAutoConfiguration {
     @ConditionalOnMissingBean
     public AgentService novaAgentService(AgentExecutor executor, SessionStore sessions) {
         return new DefaultAgentService(executor, sessions);
+    }
+
+    /**
+     * Conditional registration of the built-in {@link SecurityContextThreadLocalAccessor}.
+     * Isolated in its own {@code @Configuration} so that this class is never loaded when
+     * spring-security is absent — the {@code @ConditionalOnClass} is evaluated via ASM without
+     * loading the bytecode that references {@code SecurityContextHolder}.
+     */
+    @Configuration
+    @ConditionalOnClass(name = "org.springframework.security.core.context.SecurityContextHolder")
+    @ConditionalOnProperty(prefix = "nova.agent.context-propagation", name = "enabled",
+            havingValue = "true", matchIfMissing = true)
+    public static class SecurityContextAccessorAutoConfiguration {
+        @Bean
+        public SecurityContextThreadLocalAccessor novaSecurityContextThreadLocalAccessor() {
+            return new SecurityContextThreadLocalAccessor();
+        }
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "nova.agent.context-propagation", name = "enabled",
+            havingValue = "true", matchIfMissing = true)
+    public ContextPropagationRegistrar novaContextPropagationRegistrar(
+            ObjectProvider<ThreadLocalAccessor<?>> accessors) {
+        return new ContextPropagationRegistrar(() -> accessors.orderedStream().toList());
     }
 }

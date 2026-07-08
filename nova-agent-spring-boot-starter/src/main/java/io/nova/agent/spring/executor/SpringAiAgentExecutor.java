@@ -78,8 +78,8 @@ public class SpringAiAgentExecutor implements AgentExecutor {
         this.contextPropagation = contextPropagation;
     }
 
-    /** Package-private test seam. */
-    boolean contextPropagation() { return contextPropagation; }
+    /** Test seam; public so the auto-configuration integration tests (in a different package) can assert it. */
+    public boolean contextPropagation() { return contextPropagation; }
 
     @Override
     public Flux<AgentEvent> execute(AgentRequest req) {

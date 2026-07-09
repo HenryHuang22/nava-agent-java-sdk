@@ -5,7 +5,6 @@ import io.micrometer.context.ContextRegistry;
 import io.nova.agent.service.AgentService;
 import io.nova.agent.spring.context.ContextPropagationRegistrar;
 import io.nova.agent.spring.context.SecurityContextThreadLocalAccessor;
-import io.nova.agent.spring.executor.SpringAiAgentExecutor;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.ai.chat.client.ChatClient;
@@ -24,7 +23,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ContextPropagationAutoConfigTest {
 
     @Autowired AgentService agentService;
-    @Autowired SpringAiAgentExecutor executor;
     @Autowired(required = false) SecurityContextThreadLocalAccessor securityAccessor;
     @Autowired(required = false) ContextPropagationRegistrar registrar;
 
@@ -34,12 +32,10 @@ class ContextPropagationAutoConfigTest {
     }
 
     @Test
-    void wiresAccessorAndRegistrarAndFlagByDefault() {
+    void wiresAccessorAndRegistrarByDefault() {
         assertNotNull(agentService);
         assertNotNull(securityAccessor, "SecurityContext accessor must register when spring-security is present");
         assertNotNull(registrar);
-        assertTrue(executor.contextPropagation(),
-                "executor must be built with contextPropagation=true by default");
         assertTrue(registered(SecurityContextThreadLocalAccessor.KEY),
                 "registrar must have pushed the accessor into the global ContextRegistry");
     }

@@ -1,6 +1,7 @@
 package io.nova.agent.spring.autoconfig;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.context.ContextRegistry;
 import io.nova.agent.spring.context.ContextPropagationRegistrar;
 import io.nova.agent.spring.context.SecurityContextThreadLocalAccessor;
 import org.junit.jupiter.api.Test;
@@ -11,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 @SpringBootTest(classes = {
@@ -22,10 +24,17 @@ class ContextPropagationDisabledAutoConfigTest {
     @Autowired(required = false) SecurityContextThreadLocalAccessor securityAccessor;
     @Autowired(required = false) ContextPropagationRegistrar registrar;
 
+    private boolean registered(String key) {
+        return ContextRegistry.getInstance().getThreadLocalAccessors().stream()
+                .anyMatch(a -> key.equals(a.key()));
+    }
+
     @Test
     void noAccessorOrRegistrarWhenDisabled() {
         assertNull(securityAccessor);
         assertNull(registrar);
+        assertFalse(registered(SecurityContextThreadLocalAccessor.KEY),
+                "global ContextRegistry must not carry the security accessor when disabled");
     }
 
     @TestConfiguration

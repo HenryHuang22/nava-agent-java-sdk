@@ -50,4 +50,24 @@ class ContextPropagationRegistrarTest {
         reg.afterSingletonsInstantiated();
         assertFalse(registered(ghost));
     }
+
+    @Test
+    void destroyDeregistersPreviouslyRegisteredAccessors() {
+        String k1 = "nova.test.registrar.dereg1";
+        String k2 = "nova.test.registrar.dereg2";
+        var reg = new ContextPropagationRegistrar(
+                () -> List.<ThreadLocalAccessor<?>>of(acc(k1), acc(k2)));
+        try {
+            reg.afterSingletonsInstantiated();
+            assertTrue(registered(k1));
+            assertTrue(registered(k2));
+            reg.destroy();
+            assertFalse(registered(k1));
+            assertFalse(registered(k2));
+        } finally {
+            // belt-and-suspenders: ensure no leak if an assertion fails before destroy()
+            ContextRegistry.getInstance().removeThreadLocalAccessor(k1);
+            ContextRegistry.getInstance().removeThreadLocalAccessor(k2);
+        }
+    }
 }

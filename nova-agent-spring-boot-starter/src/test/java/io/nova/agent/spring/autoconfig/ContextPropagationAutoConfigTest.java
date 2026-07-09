@@ -12,6 +12,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.annotation.DirtiesContext.ClassMode;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -20,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         NovaAgentAutoConfiguration.class,
         ContextPropagationAutoConfigTest.Config.class
 }, properties = "nova.agent.logging.enabled=false")
+@DirtiesContext(classMode = ClassMode.AFTER_CLASS)
 class ContextPropagationAutoConfigTest {
 
     @Autowired AgentService agentService;

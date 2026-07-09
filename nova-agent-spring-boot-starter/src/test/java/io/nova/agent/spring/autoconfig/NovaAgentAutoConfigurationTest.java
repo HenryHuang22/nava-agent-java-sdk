@@ -13,6 +13,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Service;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.annotation.DirtiesContext.ClassMode;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         NovaAgentAutoConfigurationTest.SkillsConfig.class,
         NovaAgentAutoConfigurationTest.ChatClientConfig.class
 }, properties = "nova.agent.logging.enabled=false")
+@DirtiesContext(classMode = ClassMode.AFTER_CLASS)
 class NovaAgentAutoConfigurationTest {
 
     @Autowired AgentService agentService;

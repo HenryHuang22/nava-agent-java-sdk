@@ -99,14 +99,52 @@ public class NovaAgentAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public io.nova.agent.pack.SkillManifestParser novaSkillManifestParser() {
+        return new io.nova.agent.pack.SkillManifestParser();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public io.nova.agent.pack.SkillPackValidator novaSkillPackValidator() {
+        return new io.nova.agent.pack.SkillPackValidator();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public io.nova.agent.pack.SkillPackRegistry novaSkillPackRegistry(
+            SkillRegistry atomicRegistry, NovaAgentProperties props,
+            io.nova.agent.pack.SkillManifestParser parser,
+            io.nova.agent.pack.SkillPackValidator validator) {
+        io.nova.agent.pack.SkillPackLoader loader = new io.nova.agent.pack.SkillPackLoader(
+                props.getSkills().getPaths(), parser, validator, atomicRegistry);
+        return new io.nova.agent.pack.InMemorySkillPackRegistry(loader.loadAll());
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public io.nova.agent.spring.pack.LoadSkillTool novaLoadSkillTool(io.nova.agent.pack.SkillPackRegistry packs) {
+        return new io.nova.agent.spring.pack.LoadSkillTool(packs);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public io.nova.agent.spring.pack.SkillPromptAssembler novaSkillPromptAssembler(io.nova.agent.pack.SkillPackRegistry packs) {
+        return new io.nova.agent.spring.pack.SkillPromptAssembler(packs);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     public AgentExecutor novaAgentExecutor(LlmClient llm, SkillRegistry registry, SessionStore sessions,
                                            SkillGuard guard, List<AgentEventListener> listeners,
-                                           ObjectMapper mapper, NovaAgentProperties props) {
+                                           ObjectMapper mapper, NovaAgentProperties props,
+                                           io.nova.agent.spring.pack.SkillPromptAssembler assembler,
+                                           io.nova.agent.spring.pack.LoadSkillTool loadTool) {
         return new SpringAiAgentExecutor(
                 new RetryableLlmClient(llm), registry, sessions, guard, listeners, mapper,
                 props.getSystemPrompt(), props.getMaxTurns(), props.getParallelToolCalls(),
                 props.getTool().getTimeout().toMillis(),
-                props.getContextPropagation().isEnabled());
+                props.getContextPropagation().isEnabled(),
+                assembler, loadTool);
     }
 
     @Bean

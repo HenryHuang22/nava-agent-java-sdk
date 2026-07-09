@@ -19,6 +19,8 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.annotation.DirtiesContext.ClassMode;
 
 import java.time.Duration;
 import java.util.List;
@@ -32,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
         io.nova.agent.spring.autoconfig.NovaAgentAutoConfiguration.class,
         EndToEndIntegrationTest.TestConfig.class
 }, properties = "nova.agent.logging.enabled=false")
+@DirtiesContext(classMode = ClassMode.AFTER_CLASS)
 class EndToEndIntegrationTest {
 
     @Autowired

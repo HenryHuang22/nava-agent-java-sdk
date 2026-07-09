@@ -14,6 +14,7 @@ public class NovaAgentProperties {
     private final Executor executor = new Executor();
     private final Tool tool = new Tool();
     private final Logging logging = new Logging();
+    private final ContextPropagation contextPropagation = new ContextPropagation();
 
     public int getMaxTurns() { return maxTurns; }
     public void setMaxTurns(int v) { this.maxTurns = v; }
@@ -26,6 +27,7 @@ public class NovaAgentProperties {
     public Executor getExecutor() { return executor; }
     public Tool getTool() { return tool; }
     public Logging getLogging() { return logging; }
+    public ContextPropagation getContextPropagation() { return contextPropagation; }
 
     public static class Session {
         private String store = "in-memory";
@@ -58,6 +60,12 @@ public class NovaAgentProperties {
     }
 
     public static class Logging {
+        private boolean enabled = true;
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean v) { this.enabled = v; }
+    }
+
+    public static class ContextPropagation {
         private boolean enabled = true;
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean v) { this.enabled = v; }

@@ -14,12 +14,15 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.model.tool.DefaultToolCallingManager;
 import org.springframework.ai.model.tool.ToolExecutionEligibilityChecker;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.function.FunctionToolCallback;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Adapter that maps our {@link LlmClient} SPI onto Spring AI's {@link ChatClient}. This is the
@@ -37,6 +40,8 @@ import java.util.Map;
  * {@code tool_calls} straight off the response.
  */
 public class SpringAiLlmClient implements LlmClient {
+
+    private static final Logger log = LoggerFactory.getLogger(SpringAiLlmClient.class);
 
     /** "I see tool calls in this response, but Nova's executor handles dispatch — do not execute." */
     private static final ToolExecutionEligibilityChecker NEVER_EXECUTE = resp -> Boolean.FALSE;
@@ -68,6 +73,8 @@ public class SpringAiLlmClient implements LlmClient {
         }
         springMsgs.add(new UserMessage(userInput));
 
+        logPrompt(systemPrompt, history, userInput, tools);
+
         ChatResponse resp = chatClient.prompt()
                 .messages(springMsgs)
                 .toolCallbacks(toToolCallbacks(tools))
@@ -75,6 +82,41 @@ public class SpringAiLlmClient implements LlmClient {
                 .call()
                 .chatResponse();
         return toLlmResponse(resp);
+    }
+
+    /**
+     * Full prompt dump. INFO logs a compact summary; DEBUG dumps the whole thing verbatim so you
+     * can see exactly what the LLM was fed (system + history + user + tool advertisements).
+     */
+    private void logPrompt(String systemPrompt, List<Message> history, String userInput, List<ToolSpec> tools) {
+        if (log.isInfoEnabled()) {
+            log.info("LLM request: systemLen={} historyMsgs={} userLen={} tools={}",
+                    systemPrompt == null ? 0 : systemPrompt.length(),
+                    history == null ? 0 : history.size(),
+                    userInput == null ? 0 : userInput.length(),
+                    tools == null ? List.of() : tools.stream().map(ToolSpec::name).toList());
+        }
+        if (!log.isDebugEnabled()) return;
+
+        StringBuilder sb = new StringBuilder("\n----- LLM prompt -----\n");
+        sb.append("[system]\n").append(systemPrompt == null ? "" : systemPrompt).append('\n');
+        if (history != null) {
+            int i = 0;
+            for (Message h : history) {
+                sb.append('[').append(h.role().name().toLowerCase()).append(' ').append(i++).append("]\n")
+                        .append(h.content() == null ? "" : h.content()).append('\n');
+            }
+        }
+        sb.append("[user]\n").append(userInput == null ? "" : userInput).append('\n');
+        if (tools != null && !tools.isEmpty()) {
+            sb.append("[tools]\n").append(
+                    tools.stream()
+                            .map(t -> "- " + t.name() + ": " + t.description() + "\n  schema=" + t.inputSchemaJson())
+                            .collect(Collectors.joining("\n")))
+                    .append('\n');
+        }
+        sb.append("----------------------");
+        log.debug("{}", sb);
     }
 
     private org.springframework.ai.chat.messages.Message toSpring(Message m) {

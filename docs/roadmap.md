@@ -140,6 +140,24 @@ console for non-developers.
 
 ---
 
+## Known issues
+
+- **`spring-boot:run` blocked by a Spring AI / Spring Boot version mismatch.**
+  `spring-ai-starter-model-openai:2.0.0` transitively pulls
+  `spring-boot-http-client:4.1.0` (a Spring Boot 4.x module), which is incompatible with this
+  project's Spring Boot 3.2.5 / reactor-netty 1.1.18. The result is a
+  `NoClassDefFoundError: reactor/netty/transport/ClientTransport$ResolvedAddressSelector`
+  during `ReactiveHttpClientAutoConfiguration` on any full application boot. The project's
+  `@SpringBootTest` tests avoid it by restricting the context to `NovaAgentAutoConfiguration`
+  and stubbing the `ChatClient.Builder`/`LlmClient`, so they never exercise Spring AI's
+  reactive HTTP client. **Impact:** the embedded skill-authoring CLI (`nova-skill new`) and any
+  live model call via `spring-boot:run` cannot run until this conflict is resolved — by
+  upgrading Spring Boot to a version compatible with Spring AI 2.0, or by excluding the stray
+  `spring-boot-http-client:4.1.0` dependency. The CLI's dispatch logic itself is verified by
+  `SkillAuthoringRunnerTest` (125 tests green across the reactor).
+
+---
+
 ## Versioning & releases
 
 Nova Agent follows [Semantic Versioning](https://semver.org/). The current development

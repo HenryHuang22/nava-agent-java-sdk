@@ -4,3 +4,7 @@ target/
 .vscode/
 .DS_Store
 HELP.md
+
+# Local agent/tooling configs (Claude Code, Codex)
+.claude/
+.codex/

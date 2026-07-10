@@ -237,12 +237,18 @@ pack's `when-to-use`, the model calls the built-in `load_skill(name)` tool; Nova
 the manual into the session's system prompt from that turn on, and the model follows it to
 combine your atomic `@AgentSkill`s. Packs never execute code.
 
+**Author packs with the CLI.** The `nova-agent-skill-authoring` module embeds an interactive
+wizard into your Spring Boot app. Run it from your app (so it reuses your `application.yml`
+model config and your registered skills):
+
 ```bash
-# Co-draft a new pack with the LLM, interactively
-java -jar nova-agent-skill-authoring.jar new
+mvn -pl your-app spring-boot:run \
+  -Dspring-boot.run.arguments="--spring.main.web-application-type=none nova-skill new"
 ```
 
-See [`docs/skill-packs.md`](docs/skill-packs.md) and the
+Subcommands: `new` (co-draft a pack with the LLM), `list`, `validate <SKILL.md>`, `lint`.
+Add `nova-agent-skill-authoring` as a dependency of your app to enable it. See
+[`docs/skill-packs.md`](docs/skill-packs.md) and the
 [`refund-flow`](examples/refund-demo/src/main/resources/META-INF/skills/refund-flow) demo pack.
 
 ---

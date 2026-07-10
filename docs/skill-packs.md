@@ -111,24 +111,36 @@ saves is guaranteed to load cleanly.
 
 ## Creating a pack
 
-Use the authoring CLI (its uber-jar is built by the `nova-agent-skill-authoring` module):
+The authoring CLI is **embedded** — it runs inside your Spring Boot application so it reuses
+your `application.yml` model config (endpoint, api key) and your already-registered
+`@AgentSkill` beans (which means `uses` validation runs against your real skills). Add
+`nova-agent-skill-authoring` as a dependency of your app, then:
 
 ```bash
-java -jar nova-agent-skill-authoring.jar new
+mvn -pl your-app spring-boot:run \
+  -Dspring-boot.run.arguments="--spring.main.web-application-type=none nova-skill new"
 ```
 
-The wizard prompts you for a scenario, has the LLM draft a `SKILL.md`, and loops on natural-language
-revisions until you `accept`. The full command set:
+The `nova-skill` token routes app startup into the CLI; everything after it is the
+subcommand. `--spring.main.web-application-type=none` avoids starting a web server just to
+run a CLI command. The wizard prompts you for a scenario (or take it as the last arg:
+`nova-skill new "a greeting flow"`), has the LLM draft a `SKILL.md`, and loops on
+natural-language revisions until you `accept`. Full command set:
 
 | Command | Purpose |
 | --- | --- |
-| `new` | Interactive wizard: describe → draft → revise → save. |
-| `list` | List all packs discovered under the configured paths. |
-| `validate <path>` | Validate a single `SKILL.md`. |
-| `lint` | Validate every pack discovered under the configured paths. |
+| `new [intent]` | Interactive wizard: describe → draft → revise → save. |
+| `list` | List packs from the runtime `SkillPackRegistry` (classpath + configured paths). |
+| `validate <path>` | Validate a single `SKILL.md` against the registered atomic skills. |
+| `lint` | Validate every pack known to the runtime registry. |
 
-Both `list` and `lint` accept `--dir <path>` to scan a specific directory instead of the paths
-configured in `nova.agent.skills.paths` (same semantics).
+`list` and `lint` accept `--dir <path>` to scan a specific filesystem directory instead of
+the runtime registry. `new` accepts `--dir <path>` to choose where the pack is written
+(default `src/main/resources/META-INF/skills`).
+
+> **Note:** the CLI is registered automatically via `SkillAuthoringAutoConfiguration` and is a
+> no-op unless the app is launched with the `nova-skill` arg, so adding the dependency never
+> disturbs normal application startup.
 
 Files land in `src/main/resources/META-INF/skills/<name>/SKILL.md` by default. Override with
 `--dir <path>` to write to an out-of-tree location that a `file:` entry in `nova.agent.skills.paths`

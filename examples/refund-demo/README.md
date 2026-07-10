@@ -2,7 +2,7 @@
 
 演示 Nova Agent SDK 的两层能力叠加：
 
-- **Layer 1（原子能力）** `RefundSkills.java` 里的三个 `@AgentSkill` 方法 —— `queryOrder` / `listOrders` / `refund`。
+- **Layer 1（原子能力）** `RefundSkills.java` 里的三个 `@AgentSkill` 方法 —— `query_order` / `list_orders` / `refund`（未显式命名的 skill 按 `snake_case(methodName)` 注册）。
 - **Layer 2（Skill Pack）** `src/main/resources/META-INF/skills/refund-flow/` 目录 —— 一份用 `SKILL.md` 描述的退款处理 SOP，指导 LLM 按顺序调用上述原子能力。
 
 ## 起来
@@ -11,10 +11,12 @@
 mvn -pl examples/refund-demo -am spring-boot:run
 ```
 
+> ⚠️ **当前 `spring-boot:run` 跑不起来**：`spring-ai-starter-model-openai:2.0.0` 传递引入了 `spring-boot-http-client:4.1.0`（Spring Boot 4.x 模块），与本项目的 Spring Boot 3.2.5 / reactor-netty 不兼容，全量启动时报 `NoClassDefFoundError: reactor/netty/transport/ClientTransport$ResolvedAddressSelector`。项目的 `@SpringBootTest` 测试用 stub `LlmClient` 绕开了它（全绿）。要让 demo 真正起服务或跑 CLI，需先解决该版本冲突。详见 `docs/roadmap.md` 的"Known issues"。
+
 启动日志里会看到：
 
 ```
-Nova Agent registered 3 skill(s): [queryOrder, listOrders, refund]
+Nova Agent registered 3 skill(s): [query_order, list_orders, refund]
 skill pack 'refund-flow' loaded from file:/…/META-INF/skills/refund-flow/SKILL.md
 ```
 
@@ -68,15 +70,19 @@ Skill pack 'refund-flow' declares uses: [refund], not registered
 
 ## 试试用 CLI 造一个新 pack
 
+CLI 是**嵌入式的** —— 它跑在你的 Spring Boot app 里，复用 app 的 `application.yml`（模型、api-key）和已注册的 `@AgentSkill`。refund-demo 已经依赖了 `nova-agent-skill-authoring`，直接：
+
 ```bash
-cd examples/refund-demo
-mvn -pl ../../nova-agent-skill-authoring -am package -q
-java -jar ../../nova-agent-skill-authoring/target/nova-agent-skill-authoring-*.jar new
+mvn -pl examples/refund-demo -am install -q       # 首次需要，把各 module 装进本地仓库
+mvn -pl examples/refund-demo spring-boot:run \
+  -Dspring-boot.run.arguments="--spring.main.web-application-type=none nova-skill new"
 ```
 
-（首次可能需要 `mvn -am install` 一次让本地仓库里有各 module 的 artifact。）
+`--spring.main.web-application-type=none` 让 app 不启动 Web 容器，只跑 CLI。`nova-skill` 这个 token 把启动路由到 authoring CLI；它后面的 `new` 是子命令。其它子命令：`list`、`validate <SKILL.md 路径>`、`lint`。
 
-进入交互式向导后，描述场景 → LLM 起草 SKILL.md → `accept` → 生成到 `src/main/resources/META-INF/skills/<name>/SKILL.md`。
+进入交互式向导后：描述场景 → LLM 起草 SKILL.md → `accept` → 生成到 `src/main/resources/META-INF/skills/<name>/SKILL.md`。可以反复用自然语言让 LLM 修订，或 `discard` 放弃。
+
+> **前提**：`spring-boot:run` 需要 Spring AI 与 Spring Boot 版本兼容。当前 `spring-ai-starter-model-openai:2.0.0` 会传递引入 `spring-boot-http-client:4.1.0`（Spring Boot 4.x 模块），与本项目的 Spring Boot 3.2.5 / reactor-netty 不兼容，会导致 `spring-boot:run` 启动失败。项目测试用 stub `LlmClient` 绕开了这个问题。要让 CLI 真正跑起来，需先解决该版本冲突（升级 Spring Boot 或排除冲突依赖）—— 见 `docs/roadmap.md` 的"已知问题"。
 
 ## 相关文档
 

@@ -15,6 +15,7 @@ public class NovaAgentProperties {
     private final Tool tool = new Tool();
     private final Logging logging = new Logging();
     private final ContextPropagation contextPropagation = new ContextPropagation();
+    private final Skills skills = new Skills();
 
     public int getMaxTurns() { return maxTurns; }
     public void setMaxTurns(int v) { this.maxTurns = v; }
@@ -28,6 +29,7 @@ public class NovaAgentProperties {
     public Tool getTool() { return tool; }
     public Logging getLogging() { return logging; }
     public ContextPropagation getContextPropagation() { return contextPropagation; }
+    public Skills getSkills() { return skills; }
 
     public static class Session {
         private String store = "in-memory";
@@ -69,5 +71,11 @@ public class NovaAgentProperties {
         private boolean enabled = true;
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean v) { this.enabled = v; }
+    }
+
+    public static class Skills {
+        private java.util.List<String> paths = new java.util.ArrayList<>(java.util.List.of("classpath:META-INF/skills/"));
+        public java.util.List<String> getPaths() { return paths; }
+        public void setPaths(java.util.List<String> v) { this.paths = v; }
     }
 }

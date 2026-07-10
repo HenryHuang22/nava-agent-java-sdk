@@ -49,7 +49,15 @@ public class SpringAiAgentExecutor implements AgentExecutor {
             ContextSnapshotFactory.builder().build();
 
     private final boolean contextPropagation;
+    private final io.nova.agent.spring.pack.SkillPromptAssembler promptAssembler;
+    private final io.nova.agent.spring.pack.LoadSkillTool loadSkillTool;
 
+    /**
+     * Deprecated: use the primary constructor with {@code SkillPromptAssembler} + {@code LoadSkillTool}
+     * or the auto-configured executor. Callers of this constructor get an empty skill-pack registry —
+     * no packs will be discoverable via {@code load_skill}.
+     */
+    @Deprecated(forRemoval = false, since = "0.2")
     public SpringAiAgentExecutor(LlmClient llm, SkillRegistry registry, SessionStore sessions,
                                  SkillGuard guard, List<AgentEventListener> listeners,
                                  String systemPrompt, int maxTurns, int parallelToolCalls,
@@ -58,6 +66,12 @@ public class SpringAiAgentExecutor implements AgentExecutor {
                 systemPrompt, maxTurns, parallelToolCalls, defaultTimeoutMs, false);
     }
 
+    /**
+     * Deprecated: use the primary constructor with {@code SkillPromptAssembler} + {@code LoadSkillTool}
+     * or the auto-configured executor. Callers of this constructor get an empty skill-pack registry —
+     * no packs will be discoverable via {@code load_skill}.
+     */
+    @Deprecated(forRemoval = false, since = "0.2")
     public SpringAiAgentExecutor(LlmClient llm, SkillRegistry registry, SessionStore sessions,
                                  SkillGuard guard, List<AgentEventListener> listeners,
                                  String systemPrompt, int maxTurns, int parallelToolCalls,
@@ -66,16 +80,40 @@ public class SpringAiAgentExecutor implements AgentExecutor {
                 systemPrompt, maxTurns, parallelToolCalls, defaultTimeoutMs, contextPropagation);
     }
 
+    /**
+     * Deprecated: use the primary constructor with {@code SkillPromptAssembler} + {@code LoadSkillTool}
+     * or the auto-configured executor. Callers of this constructor get an empty skill-pack registry —
+     * no packs will be discoverable via {@code load_skill}.
+     */
+    @Deprecated(forRemoval = false, since = "0.2")
     public SpringAiAgentExecutor(LlmClient llm, SkillRegistry registry, SessionStore sessions,
                                  SkillGuard guard, List<AgentEventListener> listeners,
                                  ObjectMapper mapper,
                                  String systemPrompt, int maxTurns, int parallelToolCalls,
                                  long defaultTimeoutMs, boolean contextPropagation) {
+        this(llm, registry, sessions, guard, listeners, mapper,
+                systemPrompt, maxTurns, parallelToolCalls, defaultTimeoutMs, contextPropagation,
+                new io.nova.agent.spring.pack.SkillPromptAssembler(
+                        new io.nova.agent.pack.InMemorySkillPackRegistry(List.of())),
+                new io.nova.agent.spring.pack.LoadSkillTool(
+                        new io.nova.agent.pack.InMemorySkillPackRegistry(List.of())));
+    }
+
+    /** Primary constructor. */
+    public SpringAiAgentExecutor(LlmClient llm, SkillRegistry registry, SessionStore sessions,
+                                 SkillGuard guard, List<AgentEventListener> listeners,
+                                 ObjectMapper mapper,
+                                 String systemPrompt, int maxTurns, int parallelToolCalls,
+                                 long defaultTimeoutMs, boolean contextPropagation,
+                                 io.nova.agent.spring.pack.SkillPromptAssembler promptAssembler,
+                                 io.nova.agent.spring.pack.LoadSkillTool loadSkillTool) {
         this.llm = llm; this.registry = registry; this.sessions = sessions;
         this.guard = guard; this.listeners = listeners; this.mapper = mapper;
         this.systemPrompt = systemPrompt; this.maxTurns = maxTurns;
         this.parallelToolCalls = parallelToolCalls; this.defaultTimeoutMs = defaultTimeoutMs;
         this.contextPropagation = contextPropagation;
+        this.promptAssembler = promptAssembler;
+        this.loadSkillTool = loadSkillTool;
     }
 
     /** Package-private test seam. */
@@ -115,7 +153,8 @@ public class SpringAiAgentExecutor implements AgentExecutor {
             turn++;
             List<ToolSpec> tools = visibleToolSpecs(ctx);
             long llmStart = System.nanoTime();
-            LlmResponse resp = llm.call(systemPrompt, session.messages(), req.prompt(), tools);
+            String effectiveSystemPrompt = promptAssembler.assemble(systemPrompt, session);
+            LlmResponse resp = llm.call(effectiveSystemPrompt, session.messages(), req.prompt(), tools);
             long llmDurationMs = (System.nanoTime() - llmStart) / 1_000_000;
             inputTokens += resp.inputTokens();
             outputTokens += resp.outputTokens();
@@ -146,6 +185,14 @@ public class SpringAiAgentExecutor implements AgentExecutor {
             List<Long> deadlines = new ArrayList<>();
             long nowNanos = System.nanoTime();
             for (ToolCallDto tc : calls) {
+                if (io.nova.agent.spring.pack.LoadSkillTool.NAME.equals(tc.name())) {
+                    String skillName = tc.args() == null ? null : String.valueOf(tc.args().get("name"));
+                    String text = loadSkillTool.invoke(skillName, session);
+                    futures.add(java.util.concurrent.CompletableFuture.completedFuture(
+                            new ToolCallOutcome(text, null, 0L, ToolObservation.ok(tc.name(), text))));
+                    deadlines.add(nowNanos);
+                    continue;
+                }
                 long timeoutMs = perSkillTimeoutMs(tc);
                 deadlines.add(nowNanos + timeoutMs * 1_000_000L);
                 futures.add(pool.submit(() -> invokeSkillWithContext(tc, ctx, snapshot)));
@@ -222,6 +269,10 @@ public class SpringAiAgentExecutor implements AgentExecutor {
         for (SkillDescriptor d : guard.visibleSkills(ctx, registry.all())) {
             out.add(new ToolSpec(d.name(), d.description(), serializeSchema(d)));
         }
+        // load_skill is a system tool: it discovers packs by name and never runs user-visible
+        // skill logic, so it is intentionally NOT filtered through SkillGuard.
+        SkillDescriptor ls = loadSkillTool.descriptor();
+        out.add(new ToolSpec(ls.name(), ls.description(), serializeSchema(ls)));
         return out;
     }
 

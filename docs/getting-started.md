@@ -5,7 +5,7 @@ and inspecting the event stream. It expands on the [README quickstart](../README
 
 ## Prerequisites
 
-- **JDK 17 or later**
+- **JDK 21 or later** (Spring AI 2.0 / Spring Boot 4.1 require Java 21; not compatible with JDK 17)
 - **Maven 3.8+** (or the Maven wrapper)
 - An **OpenAI API key** (or any Spring AI-compatible chat model). Set it as an environment variable:
 

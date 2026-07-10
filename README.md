@@ -5,8 +5,8 @@
 **Annotation-first AI Agents for Spring Boot.**
 **Turn your beans into tools — run ReAct loops on Spring AI.**
 
-[![Java](https://img.shields.io/badge/Java-17+-ED8B00?logo=openjdk&logoColor=white)](#)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.2+-6DB33F?logo=springboot&logoColor=white)](#)
+[![Java](https://img.shields.io/badge/Java-21+-ED8B00?logo=openjdk&logoColor=white)](#)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1+-6DB33F?logo=springboot&logoColor=white)](#)
 [![Spring AI](https://img.shields.io/badge/Spring%20AI-2.0%20GA-6DB33F?logo=spring&logoColor=white)](#)
 [![License](https://img.shields.io/badge/License-Apache%202.0-007EC6)](#license)
 [![Maven Central](https://img.shields.io/badge/Maven%20Central-coming%20soon-lightgrey)](#)
@@ -118,6 +118,19 @@ Spring AI adapter, an in-memory session store, and the Micrometer + logging list
 ## Quick Start
 
 Up and running in under three minutes.
+
+**0. Prerequisites** — Nova Agent targets **Java 21+** and **Spring Boot 4.1** (Spring AI 2.0
+requires Boot 4.x + Java 21; it is not compatible with Boot 3.x). Point Maven at a JDK 21
+toolchain before building:
+
+```bash
+# macOS (Corretto 21 example) — adjust to your JDK location
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+mvn -version   # confirm "Java version: 21"
+```
+
+If you use [jenv](https://www.jenv.io/) or [SDKMAN](https://sdkman.io/), a `.java-version`
+file is included in the repo — `jenv local` / `sdk env` will pick 21 automatically.
 
 **1. Add the starter** — plus an OpenAI model starter and WebFlux for SSE:
 

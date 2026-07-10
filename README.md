@@ -33,6 +33,12 @@ class OrderSkills {
 
 That bean is now a tool an LLM can call. No handlers, no function wrappers, no glue code.
 
+**Two layers of capability.** `@AgentSkill` methods are *atomic* tools. On top of them,
+**Skill Packs** (`SKILL.md` directories) let you ship reusable multi-step SOPs the LLM
+loads on demand via a `load_skill(name)` tool — the manual guides the model to combine
+your atomic skills, without executing any code itself. Author packs by hand or co-draft
+them with the LLM via the `nova skill new` CLI.
+
 ---
 
 ## Why Nova Agent?
@@ -60,6 +66,8 @@ Nova Agent treats your existing Spring application as the source of truth:
 
 ✅ **Annotation-driven Skills** — `@AgentSkill`, `@Param`, `@AgentSkillGroup`, `@Example`
 ✅ **Automatic JSON Schema Generation** — records, enums, generics, `Optional<T>`, `Map`, arrays
+✅ **Skill Packs (SOPs)** — ship `SKILL.md` directories; the LLM loads them on demand via `load_skill`
+✅ **Skill Authoring CLI** — `nova skill new` co-drafts a `SKILL.md` with you and the LLM
 ✅ **Spring AI Integration** — OpenAI / Ollama / Azure / any Spring AI provider
 ✅ **Streaming Responses** — `Flux<AgentEvent>` for SSE controllers
 ✅ **Session Memory** — per-session history with TTL + rolling message window
@@ -211,15 +219,42 @@ loop completes — no streaming.
 A full runnable app (three skills + SSE controller) lives in
 [`examples/refund-demo`](examples/refund-demo).
 
+### Skill Packs — reusable SOPs on top of your skills
+
+When a task needs a *procedure* (query → check eligibility → refund, with branch rules
+and a tone guide), encode it as a **Skill Pack** instead of stuffing it into a
+`@AgentSkill` description. A pack is a directory with a `SKILL.md`:
+
+```
+src/main/resources/META-INF/skills/refund-flow/
+├── SKILL.md              # frontmatter (name/description/when-to-use/uses) + manual body
+└── references/           # extra material inlined into the manual when loaded
+    └── policy.md
+```
+
+Each turn the LLM sees a compact index of available packs. When a user request matches a
+pack's `when-to-use`, the model calls the built-in `load_skill(name)` tool; Nova injects
+the manual into the session's system prompt from that turn on, and the model follows it to
+combine your atomic `@AgentSkill`s. Packs never execute code.
+
+```bash
+# Co-draft a new pack with the LLM, interactively
+java -jar nova-agent-skill-authoring.jar new
+```
+
+See [`docs/skill-packs.md`](docs/skill-packs.md) and the
+[`refund-flow`](examples/refund-demo/src/main/resources/META-INF/skills/refund-flow) demo pack.
+
 ---
 
 ## Modules
 
 | Module | Purpose |
 | --- | --- |
-| **`nova-agent-core`** | Annotations, JSON-Schema generation, skill registry, events, and SPIs. **No Spring dependencies.** |
-| **`nova-agent-spring-boot-starter`** | Auto-configuration, the Spring AI adapter, an in-memory session store, and the Micrometer + logging listeners. |
-| **`examples/refund-demo`** | A runnable Spring Boot app with three skills and an SSE endpoint. |
+| **`nova-agent-core`** | Annotations, JSON-Schema generation, skill registry, skill pack loader/validator, events, and SPIs. **No Spring dependencies.** |
+| **`nova-agent-spring-boot-starter`** | Auto-configuration, the Spring AI adapter, skill-pack discovery (Spring classpath scan), an in-memory session store, and the Micrometer + logging listeners. |
+| **`nova-agent-skill-authoring`** | UI-agnostic `AuthoringCore` + a picocli CLI (`nova skill new/list/validate/lint`) to co-draft `SKILL.md` packs with the LLM. |
+| **`examples/refund-demo`** | A runnable Spring Boot app with three skills, an SSE endpoint, and a `refund-flow` skill pack. |
 
 ---
 
@@ -283,6 +318,9 @@ nova:
       thread-pool-size: 16           # core pool for per-turn workers
     tool:
       timeout: 30s                   # default per-skill timeout (override: @AgentSkill(timeoutMs=...))
+    skills:
+      paths:                         # where skill packs are loaded from (ordered; later wins on name clash)
+        - classpath:META-INF/skills/
     logging:
       enabled: true                  # toggle the built-in INFO logging listener
 ```
@@ -293,6 +331,7 @@ nova:
 | `parallel-tool-calls` | How many skills may run concurrently within one turn. |
 | `session.ttl` / `session.max-messages` | Memory bounds: inactivity expiry and rolling history window. |
 | `tool.timeout` | Per-skill wall clock; overridable per skill via `timeoutMs`. |
+| `skills.paths` | Ordered list of `classpath:` / `file:` roots scanned for skill packs at startup. |
 | `logging.enabled` | Turn the built-in INFO logging listener on/off. |
 
 ---
@@ -307,6 +346,9 @@ Declare your own `@Bean` of the same type and the auto-configuration backs off.
 | `AgentExecutor` | `io.nova.agent.spi` | `SpringAiAgentExecutor` | Replace the loop (chain-of-thought, human-in-the-loop, evaluation recorder). |
 | `SessionStore` | `io.nova.agent.spi` | `InMemorySessionStore` (Caffeine) | Persist sessions to JDBC, Redis, or a custom cache. |
 | `SkillGuard` | `io.nova.agent.spi` | `AllowAllSkillGuard` | Hide skills per user and authorize each invocation (RBAC / ownership). |
+| `SkillPackRegistry` | `io.nova.agent.pack` | `InMemorySkillPackRegistry` | Serve packs from a DB or remote store instead of the filesystem. |
+| `ClasspathSkillMdDiscoverer` | `io.nova.agent.pack` | `PatternResolverDiscoverer` (Spring scan) | Customize how `classpath:` packs are discovered (e.g. custom classloader). |
+| `SkillPackStorage` | `io.nova.agent.authoring` | `DefaultFileSystemStorage` | Route the authoring CLI's `save` to a DB / object store (Web console reuse). |
 | `AgentEventListener` | `io.nova.agent.event` | `Logging` + `Metrics` listeners | Add audit, push to a frontend, or ship to an external sink. |
 | `LlmClient` | `io.nova.agent.spring.executor.llm` | `SpringAiLlmClient` (+ retry) | Talk to a non-Spring-AI provider, add caching, or PII scrubbing. |
 
@@ -369,13 +411,18 @@ curl -s localhost:8080/actuator/metrics/nova.agent.tool.call | jq .
 | --- | --- |
 | 🚀 [Getting Started](docs/getting-started.md) | Fuller setup, running the demo, troubleshooting. |
 | 🏷️ [Annotations Reference](docs/annotations.md) | Every annotation, the supported-type table, JSON Schema examples. |
+| 📦 [Skill Packs](docs/skill-packs.md) | `SKILL.md` anatomy, loading, the `load_skill` flow, CLI authoring, limits. |
 | 🧩 [Extending Nova (SPIs)](docs/extending.md) | `@Bean` overrides for executor, store, guard, listeners, LLM client. |
 | 🔐 [Security (SkillGuard)](docs/security.md) | Hide skills per user and enforce ownership. |
 | 📊 [Observability](docs/observability.md) | Metric names/tags, span tree, logging listener, custom listeners. |
+| 🗺️ [Roadmap](docs/roadmap.md) | Shipped vs. planned, by layer, with design intent. |
 
 ---
 
 ## Roadmap
+
+A short view — the full themed roadmap with design intent lives in
+[`docs/roadmap.md`](docs/roadmap.md).
 
 **Shipped**
 
@@ -386,9 +433,15 @@ curl -s localhost:8080/actuator/metrics/nova.agent.tool.call | jq .
 - [x] Micrometer Metrics
 - [x] Pluggable SPI (executor / store / guard / LLM / listeners)
 - [x] Tool Guard (RBAC via `SkillGuard`)
+- [x] Skill Packs — `SKILL.md` SOPs loaded on demand via `load_skill`
+- [x] Skill Authoring CLI — `nova skill new/list/validate/lint`
+- [x] Classpath skill-pack discovery (Spring pattern resolver; jar-safe, Windows-safe)
 
 **In progress / planned**
 
+- [ ] Skill Pack Web Console (Layer 3-C — reuses `AuthoringCore`, UI on top)
+- [ ] Skill Pack hot-reload + `unload_skill` (the `register/unregister` seam is already in place)
+- [ ] Runtime `uses` enforcement (soft/hard guardrails on which atomic skills a pack may call)
 - [ ] Persistent Session Store (JDBC / Redis)
 - [ ] Native OpenTelemetry Spans
 - [ ] MCP Support
@@ -413,6 +466,8 @@ Contributions are welcome — bug reports, fixes, features, and docs all count.
 Guidelines:
 
 - Keep the framework dependency-free in `nova-agent-core` — Spring stays in the starter.
+  `picocli` stays confined to `SkillAuthoringCli` in `nova-agent-skill-authoring` so the
+  authoring core stays reusable by non-CLI frontends.
 - Preserve the `-parameters` compile flag and fail-fast startup diagnostics.
 - Follow the existing style: records over getters, interfaces over classes, clear Javadoc.
 - Document SPI changes in [`docs/extending.md`](docs/extending.md).

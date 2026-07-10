@@ -5,6 +5,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -16,8 +18,9 @@ import java.util.stream.Stream;
  * <ul>
  *   <li>{@code file:<absPath>} — a filesystem directory scanned recursively for {@code SKILL.md} files.</li>
  *   <li>{@code classpath:<prefix>} — a classpath prefix (e.g. {@code META-INF/skills/}) whose
- *       {@code SKILL.md} resources are discovered via {@link ClassLoader#getResources(String)}
- *       — see {@link #findClasspathSkillMds}.</li>
+ *       {@code SKILL.md} resources are located by the {@link ClasspathSkillMdDiscoverer}. The
+ *       Spring starter wires a {@code PathMatchingResourcePatternResolver}-backed discoverer;
+ *       core users fall back to {@link IndexFileDiscoverer}.</li>
  * </ul>
  * Ordering: paths earlier in the list are loaded first; a later path with a same-name pack
  * OVERRIDES the earlier one with a WARN log. Validation runs on each accepted pack and any
@@ -32,13 +35,21 @@ public class SkillPackLoader {
     private final SkillManifestParser parser;
     private final SkillPackValidator validator;
     private final SkillRegistry atomicRegistry;
+    private final ClasspathSkillMdDiscoverer discoverer;
 
     public SkillPackLoader(List<String> paths, SkillManifestParser parser,
                            SkillPackValidator validator, SkillRegistry atomicRegistry) {
+        this(paths, parser, validator, atomicRegistry, new IndexFileDiscoverer());
+    }
+
+    public SkillPackLoader(List<String> paths, SkillManifestParser parser,
+                           SkillPackValidator validator, SkillRegistry atomicRegistry,
+                           ClasspathSkillMdDiscoverer discoverer) {
         this.paths = paths == null ? List.of() : List.copyOf(paths);
         this.parser = parser;
         this.validator = validator;
         this.atomicRegistry = atomicRegistry;
+        this.discoverer = discoverer == null ? new IndexFileDiscoverer() : discoverer;
     }
 
     public List<SkillPack> loadAll() {
@@ -71,7 +82,7 @@ public class SkillPackLoader {
                 Path dir = skillMd.getParent();
                 String content = Files.readString(skillMd, StandardCharsets.UTF_8);
                 Map<String, String> refs = loadReferences(dir.resolve("references"));
-                out.add(parseWithNameFallback(content, refs, skillMd, dir.getFileName().toString()));
+                out.add(parseWithNameFallback(content, refs, skillMd.toUri(), dir.getFileName().toString()));
             }
         } catch (IOException e) {
             throw new SkillManifestException("failed scanning " + root + ": " + e.getMessage(), e);
@@ -83,18 +94,13 @@ public class SkillPackLoader {
         String normalized = prefix.endsWith("/") ? prefix : prefix + "/";
         List<SkillPack> out = new ArrayList<>();
         try {
-            for (URL skillMdUrl : findClasspathSkillMds(normalized)) {
+            for (ClasspathSkillMdDiscoverer.DiscoveredPack found : discoverer.discover(normalized)) {
+                URL skillMdUrl = found.skillMdUrl();
                 try (var is = skillMdUrl.openStream()) {
                     String content = new String(is.readAllBytes(), StandardCharsets.UTF_8);
-                    // For classpath resources, treat the URL path segment right before /SKILL.md as
-                    // the directory name; references/ discovery under classpath is best-effort
-                    // (empty in the default implementation).
-                    String urlPath = skillMdUrl.getPath();
-                    int lastSlash = urlPath.lastIndexOf('/');
-                    int prevSlash = urlPath.lastIndexOf('/', lastSlash - 1);
-                    String dirName = urlPath.substring(prevSlash + 1, lastSlash);
-                    out.add(parseWithNameFallback(content, Map.of(),
-                            Path.of(skillMdUrl.toString()), dirName));
+                    out.add(parseWithNameFallback(content,
+                            found.references() == null ? Map.of() : found.references(),
+                            toUri(skillMdUrl), found.name()));
                 }
             }
         } catch (IOException e) {
@@ -104,30 +110,17 @@ public class SkillPackLoader {
     }
 
     /**
-     * Discovery of classpath SKILL.md files. This intentionally simple implementation assumes
-     * that skill packs are packaged so each pack has a well-known resource at
-     * {@code <prefix>/<packName>/SKILL.md}. Consumers list pack names via a companion
-     * {@code <prefix>/index} resource (one pack name per line) — this avoids depending on
-     * Spring's classpath scanner from within core. If no {@code index} file is present, returns
-     * an empty list (nothing to load from classpath; the file: path is the primary source).
+     * Converts a classpath {@link URL} to a {@link URI} without going through {@link Path#of},
+     * which chokes on jar/nested-URL schemes on Windows. Falls back to opaque URI construction
+     * if the URL's own {@code toURI()} throws (some jar-nested URLs have illegal characters that
+     * a strict URI parser rejects).
      */
-    private List<URL> findClasspathSkillMds(String prefix) throws IOException {
-        List<URL> out = new ArrayList<>();
-        Enumeration<URL> indexes = getClass().getClassLoader().getResources(prefix + "index");
-        while (indexes.hasMoreElements()) {
-            URL index = indexes.nextElement();
-            try (var reader = new java.io.BufferedReader(
-                    new java.io.InputStreamReader(index.openStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    line = line.trim();
-                    if (line.isEmpty() || line.startsWith("#")) continue;
-                    URL packUrl = getClass().getClassLoader().getResource(prefix + line + "/SKILL.md");
-                    if (packUrl != null) out.add(packUrl);
-                }
-            }
+    private static URI toUri(URL url) {
+        try {
+            return url.toURI();
+        } catch (URISyntaxException e) {
+            return URI.create(url.toString().replace(" ", "%20"));
         }
-        return out;
     }
 
     private Map<String, String> loadReferences(Path refsDir) throws IOException {
@@ -142,7 +135,7 @@ public class SkillPackLoader {
         return out;
     }
 
-    private SkillPack parseWithNameFallback(String content, Map<String, String> refs, Path source, String dirName) {
+    private SkillPack parseWithNameFallback(String content, Map<String, String> refs, URI source, String dirName) {
         SkillPack raw = parser.parse(content, refs, source);
         SkillManifest m = raw.manifest();
         String name = (m.name() == null || m.name().isBlank()) ? dirName : m.name();

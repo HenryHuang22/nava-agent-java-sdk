@@ -4,7 +4,7 @@ import io.nova.agent.skill.SkillDescriptor;
 import io.nova.agent.skill.SkillRegistry;
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Path;
+import java.net.URI;
 import java.util.*;
 import java.util.function.Predicate;
 
@@ -34,7 +34,7 @@ class SkillPackValidatorTest {
     }
 
     private static SkillPack pack(String name, String desc, String when, List<String> uses) {
-        return new SkillPack(new SkillManifest(name, desc, when, uses, List.of()), "body", Map.of(), Path.of("dummy"));
+        return new SkillPack(new SkillManifest(name, desc, when, uses, List.of()), "body", Map.of(), URI.create("test:draft"));
     }
 
     @Test

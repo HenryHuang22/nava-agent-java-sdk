@@ -4,7 +4,7 @@ import io.nova.agent.pack.*;
 import io.nova.agent.session.Session;
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Path;
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
@@ -14,7 +14,7 @@ class SkillPromptAssemblerTest {
 
     private static SkillPack pack(String name, String desc, String when, String body) {
         return new SkillPack(new SkillManifest(name, desc, when, List.of(), List.of()),
-                body, Map.of(), Path.of("s"));
+                body, Map.of(), URI.create("test:draft"));
     }
 
     private static SkillPackRegistry registry(SkillPack... packs) {
@@ -54,7 +54,7 @@ class SkillPromptAssemblerTest {
     @Test
     void inlinesReferences() {
         SkillPack p = new SkillPack(new SkillManifest("r", "d", "w", List.of(), List.of()),
-                "BODY", Map.of("policy.md", "POLICY_TEXT"), Path.of("s"));
+                "BODY", Map.of("policy.md", "POLICY_TEXT"), URI.create("test:draft"));
         Session s = new Session("s", List.of(), 100);
         s.activateSkill("r");
         SkillPromptAssembler asm = new SkillPromptAssembler(registry(p));

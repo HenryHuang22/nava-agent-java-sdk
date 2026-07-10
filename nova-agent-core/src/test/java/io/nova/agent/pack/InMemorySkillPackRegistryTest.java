@@ -2,7 +2,7 @@ package io.nova.agent.pack;
 
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Path;
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class InMemorySkillPackRegistryTest {
 
     private static SkillPack p(String name) {
-        return new SkillPack(new SkillManifest(name, "d", "w", List.of(), List.of()), "b", Map.of(), Path.of("s"));
+        return new SkillPack(new SkillManifest(name, "d", "w", List.of(), List.of()), "b", Map.of(), URI.create("test:draft"));
     }
 
     @Test

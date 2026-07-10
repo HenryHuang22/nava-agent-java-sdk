@@ -121,7 +121,7 @@ public class SkillAuthoringCli implements Runnable {
 
         @Override public Integer call() throws Exception {
             String content = java.nio.file.Files.readString(file);
-            SkillPack pack = new SkillManifestParser().parse(content, java.util.Map.of(), file);
+            SkillPack pack = new SkillManifestParser().parse(content, java.util.Map.of(), file.toUri());
             new SkillPackValidator().validate(pack, reg);
             System.out.println("valid: " + pack.manifest().name());
             return 0;

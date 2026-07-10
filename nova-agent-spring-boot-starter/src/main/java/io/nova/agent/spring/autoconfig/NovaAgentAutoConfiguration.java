@@ -111,12 +111,19 @@ public class NovaAgentAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public io.nova.agent.pack.ClasspathSkillMdDiscoverer novaClasspathSkillMdDiscoverer() {
+        return new io.nova.agent.spring.pack.PatternResolverDiscoverer();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     public io.nova.agent.pack.SkillPackRegistry novaSkillPackRegistry(
             SkillRegistry atomicRegistry, NovaAgentProperties props,
             io.nova.agent.pack.SkillManifestParser parser,
-            io.nova.agent.pack.SkillPackValidator validator) {
+            io.nova.agent.pack.SkillPackValidator validator,
+            io.nova.agent.pack.ClasspathSkillMdDiscoverer discoverer) {
         io.nova.agent.pack.SkillPackLoader loader = new io.nova.agent.pack.SkillPackLoader(
-                props.getSkills().getPaths(), parser, validator, atomicRegistry);
+                props.getSkills().getPaths(), parser, validator, atomicRegistry, discoverer);
         return new io.nova.agent.pack.InMemorySkillPackRegistry(loader.loadAll());
     }
 

@@ -9,6 +9,7 @@ import io.nova.agent.spring.executor.llm.LlmResponse;
 import io.nova.agent.spring.executor.llm.ToolSpec;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -56,7 +57,7 @@ public class DefaultAuthoringCore implements AuthoringCore {
     @Override
     public ValidationReport validate(Draft draft) {
         try {
-            SkillPack pack = new SkillPack(draft.frontmatter(), draft.body(), java.util.Map.of(), Path.of("<draft>"));
+            SkillPack pack = new SkillPack(draft.frontmatter(), draft.body(), java.util.Map.of(), URI.create("draft:in-memory"));
             validator.validate(pack, atomicRegistry);
             return new ValidationReport(true, List.of());
         } catch (SkillManifestException e) {
@@ -68,7 +69,7 @@ public class DefaultAuthoringCore implements AuthoringCore {
     public Path save(Draft draft, SkillPackStorage storage, SaveOptions opts) throws IOException {
         // Enforce validity before writing — the CLI/UI should have already surfaced problems, but
         // save is the last line of defence to prevent an invalid SKILL.md from landing on disk.
-        SkillPack pack = new SkillPack(draft.frontmatter(), draft.body(), java.util.Map.of(), Path.of("<draft>"));
+        SkillPack pack = new SkillPack(draft.frontmatter(), draft.body(), java.util.Map.of(), URI.create("draft:in-memory"));
         validator.validate(pack, atomicRegistry);
         if (storage.exists(draft.frontmatter().name()) && !opts.overwrite()) {
             throw new FileAlreadyExistsException("skill pack '" + draft.frontmatter().name() + "' already exists");
@@ -97,7 +98,7 @@ public class DefaultAuthoringCore implements AuthoringCore {
 
     private Draft parseLlmSkillMd(String raw) {
         String cleaned = stripCodeFence(raw);
-        SkillPack pack = parser.parse(cleaned, java.util.Map.of(), Path.of("<llm-output>"));
+        SkillPack pack = parser.parse(cleaned, java.util.Map.of(), URI.create("llm-output:draft"));
         return new Draft(pack.manifest(), pack.body());
     }
 

@@ -2,7 +2,7 @@ package io.nova.agent.pack;
 
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Path;
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
@@ -26,7 +26,7 @@ class SkillManifestParserTest {
                 # 退款流程
                 Step 1 ...
                 """;
-        SkillPack pack = parser.parse(src, Map.of(), Path.of("dummy"));
+        SkillPack pack = parser.parse(src, Map.of(), URI.create("test:draft"));
         assertEquals("refund-flow", pack.manifest().name());
         assertEquals("处理订单退款流程", pack.manifest().description());
         assertEquals("用户提到\"退款\"，且带订单号", pack.manifest().whenToUse());
@@ -45,7 +45,7 @@ class SkillManifestParserTest {
                 ---
                 body
                 """;
-        SkillPack pack = parser.parse(src, Map.of(), Path.of("dummy"));
+        SkillPack pack = parser.parse(src, Map.of(), URI.create("test:draft"));
         assertEquals("minimal", pack.manifest().name());
         assertNotNull(pack.manifest().uses());
         assertTrue(pack.manifest().uses().isEmpty());
@@ -55,7 +55,7 @@ class SkillManifestParserTest {
     @Test
     void rejectsMissingFrontmatter() {
         SkillManifestException ex = assertThrows(SkillManifestException.class,
-                () -> parser.parse("# just a body\n", Map.of(), Path.of("dummy")));
+                () -> parser.parse("# just a body\n", Map.of(), URI.create("test:draft")));
         assertTrue(ex.getMessage().toLowerCase().contains("frontmatter"));
     }
 
@@ -63,13 +63,13 @@ class SkillManifestParserTest {
     void rejectsMalformedYaml() {
         String src = "---\nname: [unclosed\n---\nbody\n";
         assertThrows(SkillManifestException.class,
-                () -> parser.parse(src, Map.of(), Path.of("dummy")));
+                () -> parser.parse(src, Map.of(), URI.create("test:draft")));
     }
 
     @Test
     void carriesReferencesThrough() {
         String src = "---\nname: r\ndescription: d\nwhen-to-use: w\n---\nbody\n";
-        SkillPack pack = parser.parse(src, Map.of("policy.md", "policy content"), Path.of("dummy"));
+        SkillPack pack = parser.parse(src, Map.of("policy.md", "policy content"), URI.create("test:draft"));
         assertEquals("policy content", pack.references().get("policy.md"));
     }
 }

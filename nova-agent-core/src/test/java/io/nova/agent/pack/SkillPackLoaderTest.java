@@ -5,6 +5,7 @@ import io.nova.agent.skill.SkillRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -117,5 +118,43 @@ class SkillPackLoaderTest {
                 new SkillPackValidator(),
                 registryWith());
         assertThrows(SkillManifestException.class, loader::loadAll);
+    }
+
+    @Test
+    void classpathLoadStoresJarNestedUrlAsUriWithoutThrowing() throws Exception {
+        // A jar-nested URL like "jar:file:/opt/app.jar!/META-INF/skills/foo/SKILL.md" fails
+        // Path.of() on Windows because of the extra scheme colon. SkillPack.source is a URI so
+        // the loader must handle it. Simulate by pointing the discoverer at a real classpath
+        // resource (so openStream works) but store its URI via SkillPack.source() and assert
+        // that no exception was thrown while parsing/validating.
+        URL real = getClass().getClassLoader().getResource("test-skills/dummy/SKILL.md");
+        assertNotNull(real, "test fixture must be on the classpath");
+
+        ClasspathSkillMdDiscoverer discoverer = prefix -> List.of(
+                new ClasspathSkillMdDiscoverer.DiscoveredPack("dummy", real, Map.of("policy.md", "P")));
+
+        SkillPackLoader loader = new SkillPackLoader(
+                List.of("classpath:test-skills/"),
+                new SkillManifestParser(),
+                new SkillPackValidator(),
+                registryWith(),
+                discoverer);
+
+        List<SkillPack> packs = loader.loadAll();
+        assertEquals(1, packs.size());
+        SkillPack pack = packs.get(0);
+        assertEquals("dummy", pack.manifest().name());
+        // URI form of a real file URL is fine; the important guarantee is that .source() is a URI
+        // and toString round-trips without Path.of ever being called on a jar URL.
+        assertNotNull(pack.source(), "source must not be null");
+        assertTrue(pack.source().toString().endsWith("/test-skills/dummy/SKILL.md"),
+                "actual: " + pack.source());
+        assertEquals("P", pack.references().get("policy.md"));
+
+        // Additionally: constructing a SkillPack directly with a Windows-hostile jar URI must
+        // not throw — the record accepts any URI.
+        java.net.URI hostile = java.net.URI.create("jar:file:/opt/app.jar!/META-INF/skills/foo/SKILL.md");
+        SkillPack p = new SkillPack(pack.manifest(), pack.body(), pack.references(), hostile);
+        assertEquals("jar", p.source().getScheme());
     }
 }

@@ -4,7 +4,7 @@ import io.nova.agent.pack.*;
 import io.nova.agent.session.Session;
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Path;
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
@@ -14,7 +14,7 @@ class LoadSkillToolTest {
 
     private static SkillPackRegistry registry(String... names) {
         List<SkillPack> ps = new java.util.ArrayList<>();
-        for (String n : names) ps.add(new SkillPack(new SkillManifest(n, "d", "w", List.of(), List.of()), "b", Map.of(), Path.of("s")));
+        for (String n : names) ps.add(new SkillPack(new SkillManifest(n, "d", "w", List.of(), List.of()), "b", Map.of(), URI.create("test:draft")));
         return new InMemorySkillPackRegistry(ps);
     }
 

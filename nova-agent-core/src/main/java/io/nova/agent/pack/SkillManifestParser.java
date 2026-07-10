@@ -3,7 +3,7 @@ package io.nova.agent.pack;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 
-import java.nio.file.Path;
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
@@ -18,7 +18,7 @@ public class SkillManifestParser {
     private static final String FENCE = "---";
     private final ObjectMapper yaml = new ObjectMapper(new YAMLFactory());
 
-    public SkillPack parse(String content, Map<String, String> references, Path source) {
+    public SkillPack parse(String content, Map<String, String> references, URI source) {
         if (content == null) throw new SkillManifestException("SKILL.md content is null (source=" + source + ")");
         String normalized = content.replace("\r\n", "\n");
         if (!normalized.startsWith(FENCE + "\n") && !normalized.startsWith(FENCE + "\r\n")) {

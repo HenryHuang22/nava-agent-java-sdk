@@ -1,7 +1,6 @@
 package io.nova.agent.session;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 
@@ -30,7 +29,7 @@ public class Session {
 
     /** Unmodifiable, order-preserving view of skill packs activated during this session. */
     public List<String> activeSkills() {
-        return Collections.unmodifiableList(new ArrayList<>(activeSkills));
+        return List.copyOf(activeSkills);
     }
 
     /** Adds a skill pack to the active set. Returns true if newly added, false if already active. */

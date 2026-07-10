@@ -52,6 +52,12 @@ public class SpringAiAgentExecutor implements AgentExecutor {
     private final io.nova.agent.spring.pack.SkillPromptAssembler promptAssembler;
     private final io.nova.agent.spring.pack.LoadSkillTool loadSkillTool;
 
+    /**
+     * Deprecated: use the primary constructor with {@code SkillPromptAssembler} + {@code LoadSkillTool}
+     * or the auto-configured executor. Callers of this constructor get an empty skill-pack registry —
+     * no packs will be discoverable via {@code load_skill}.
+     */
+    @Deprecated(forRemoval = false, since = "0.2")
     public SpringAiAgentExecutor(LlmClient llm, SkillRegistry registry, SessionStore sessions,
                                  SkillGuard guard, List<AgentEventListener> listeners,
                                  String systemPrompt, int maxTurns, int parallelToolCalls,
@@ -60,6 +66,12 @@ public class SpringAiAgentExecutor implements AgentExecutor {
                 systemPrompt, maxTurns, parallelToolCalls, defaultTimeoutMs, false);
     }
 
+    /**
+     * Deprecated: use the primary constructor with {@code SkillPromptAssembler} + {@code LoadSkillTool}
+     * or the auto-configured executor. Callers of this constructor get an empty skill-pack registry —
+     * no packs will be discoverable via {@code load_skill}.
+     */
+    @Deprecated(forRemoval = false, since = "0.2")
     public SpringAiAgentExecutor(LlmClient llm, SkillRegistry registry, SessionStore sessions,
                                  SkillGuard guard, List<AgentEventListener> listeners,
                                  String systemPrompt, int maxTurns, int parallelToolCalls,
@@ -68,6 +80,12 @@ public class SpringAiAgentExecutor implements AgentExecutor {
                 systemPrompt, maxTurns, parallelToolCalls, defaultTimeoutMs, contextPropagation);
     }
 
+    /**
+     * Deprecated: use the primary constructor with {@code SkillPromptAssembler} + {@code LoadSkillTool}
+     * or the auto-configured executor. Callers of this constructor get an empty skill-pack registry —
+     * no packs will be discoverable via {@code load_skill}.
+     */
+    @Deprecated(forRemoval = false, since = "0.2")
     public SpringAiAgentExecutor(LlmClient llm, SkillRegistry registry, SessionStore sessions,
                                  SkillGuard guard, List<AgentEventListener> listeners,
                                  ObjectMapper mapper,
@@ -251,7 +269,8 @@ public class SpringAiAgentExecutor implements AgentExecutor {
         for (SkillDescriptor d : guard.visibleSkills(ctx, registry.all())) {
             out.add(new ToolSpec(d.name(), d.description(), serializeSchema(d)));
         }
-        // Append the system-level load_skill tool so the model can activate skill packs on demand.
+        // load_skill is a system tool: it discovers packs by name and never runs user-visible
+        // skill logic, so it is intentionally NOT filtered through SkillGuard.
         SkillDescriptor ls = loadSkillTool.descriptor();
         out.add(new ToolSpec(ls.name(), ls.description(), serializeSchema(ls)));
         return out;

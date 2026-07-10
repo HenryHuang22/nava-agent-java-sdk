@@ -8,10 +8,11 @@ import java.util.Map;
 
 /**
  * Builds the per-turn system prompt: {@code base + [indexBlock] + [activeSkillManuals]}.
- * The index block advertises every pack in the registry (3 lines each: name, description,
- * when-to-use). The manual block wraps each active pack's body plus its references files
- * in a delimited {@code <active-skill name="…">…</active-skill>} envelope so the model can
- * clearly attribute instructions to a specific skill.
+ * The index block advertises every pack in the registry (2 lines per pack — the first
+ * combines {@code name} and {@code description} as {@code - <name> — <description>}, the
+ * second is {@code   when: <whenToUse>}). The manual block wraps each active pack's body
+ * plus its references files in a delimited {@code <active-skill name="…">…</active-skill>}
+ * envelope so the model can clearly attribute instructions to a specific skill.
  */
 public class SkillPromptAssembler {
 

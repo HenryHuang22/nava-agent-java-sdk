@@ -127,6 +127,9 @@ revisions until you `accept`. The full command set:
 | `validate <path>` | Validate a single `SKILL.md`. |
 | `lint` | Validate every pack discovered under the configured paths. |
 
+Both `list` and `lint` accept `--dir <path>` to scan a specific directory instead of the paths
+configured in `nova.agent.skills.paths` (same semantics).
+
 Files land in `src/main/resources/META-INF/skills/<name>/SKILL.md` by default. Override with
 `--dir <path>` to write to an out-of-tree location that a `file:` entry in `nova.agent.skills.paths`
 will pick up.

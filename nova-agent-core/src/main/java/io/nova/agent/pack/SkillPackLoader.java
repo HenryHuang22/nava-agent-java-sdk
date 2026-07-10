@@ -56,12 +56,12 @@ public class SkillPackLoader {
         Map<String, SkillPack> byName = new LinkedHashMap<>();
         for (String p : paths) {
             for (SkillPack pack : loadFromPath(p)) {
+                validator.validate(pack, atomicRegistry);
                 SkillPack prior = byName.put(pack.manifest().name(), pack);
                 if (prior != null) {
                     log.warn("skill pack '{}' from {} overrides earlier pack from {}",
                             pack.manifest().name(), pack.source(), prior.source());
                 }
-                validator.validate(pack, atomicRegistry);
             }
         }
         return List.copyOf(byName.values());

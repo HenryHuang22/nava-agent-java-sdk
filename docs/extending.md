@@ -308,6 +308,15 @@ public LlmClient novaLlmClient(ChatClient.Builder b, ObjectMapper mapper) {
 `RetryableLlmClient.unwrap()` returns the delegate, which is useful if you need to access the
 underlying client directly (e.g. to call a vendor-specific method).
 
+## Composing multiple skills as a Skill Pack
+
+The five SPIs above extend the *runtime*. To extend the model's *behaviour* without writing Java,
+package a written SOP as a **Skill Pack** — a directory with a `SKILL.md` manual that the model
+loads on demand and follows for the rest of the session. Packs are the recommended way to encode
+multi-step procedures ("refund flow", "ticket triage"); do not shove them into
+`@AgentSkill.description`, which is meant for a single atomic capability. See
+[Skill Packs](skill-packs.md) for the full anatomy, loading rules, and authoring CLI.
+
 ## Putting it together
 
 A typical production override stack:
@@ -336,5 +345,6 @@ LLM client, metrics listener, and logging listener keep working unchanged.
 
 ## Next
 
+- [Skill Packs: pluggable SOPs](skill-packs.md)
 - [Security: implementing SkillGuard](security.md)
 - [Observability: metrics & tracing](observability.md)

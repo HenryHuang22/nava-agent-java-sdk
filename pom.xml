@@ -12,6 +12,7 @@
     <modules>
         <module>nova-agent-core</module>
         <module>nova-agent-spring-boot-starter</module>
+        <module>nova-agent-skill-authoring</module>
         <module>examples/refund-demo</module>
     </modules>
 

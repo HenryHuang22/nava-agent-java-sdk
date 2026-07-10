@@ -11,7 +11,12 @@
 mvn -pl examples/refund-demo -am spring-boot:run
 ```
 
-> ⚠️ **当前 `spring-boot:run` 跑不起来**：`spring-ai-starter-model-openai:2.0.0` 传递引入了 `spring-boot-http-client:4.1.0`（Spring Boot 4.x 模块），与本项目的 Spring Boot 3.2.5 / reactor-netty 不兼容，全量启动时报 `NoClassDefFoundError: reactor/netty/transport/ClientTransport$ResolvedAddressSelector`。项目的 `@SpringBootTest` 测试用 stub `LlmClient` 绕开了它（全绿）。要让 demo 真正起服务或跑 CLI，需先解决该版本冲突。详见 `docs/roadmap.md` 的"Known issues"。
+启动日志里会看到：
+
+```
+Nova Agent registered 3 skill(s): [refund, query_order, list_orders]
+skill pack 'refund-flow' loaded from file:/…/META-INF/skills/refund-flow/SKILL.md
+```
 
 启动日志里会看到：
 
@@ -82,7 +87,7 @@ mvn -pl examples/refund-demo spring-boot:run \
 
 进入交互式向导后：描述场景 → LLM 起草 SKILL.md → `accept` → 生成到 `src/main/resources/META-INF/skills/<name>/SKILL.md`。可以反复用自然语言让 LLM 修订，或 `discard` 放弃。
 
-> **前提**：`spring-boot:run` 需要 Spring AI 与 Spring Boot 版本兼容。当前 `spring-ai-starter-model-openai:2.0.0` 会传递引入 `spring-boot-http-client:4.1.0`（Spring Boot 4.x 模块），与本项目的 Spring Boot 3.2.5 / reactor-netty 不兼容，会导致 `spring-boot:run` 启动失败。项目测试用 stub `LlmClient` 绕开了这个问题。要让 CLI 真正跑起来，需先解决该版本冲突（升级 Spring Boot 或排除冲突依赖）—— 见 `docs/roadmap.md` 的"已知问题"。
+> **注意多词意图**：`spring-boot:run` 的 `-Dspring-boot.run.arguments` 按空格拆分参数，所以 `new a greeting flow` 会被拆成三个参数报错。要么用单词意图（`new refund`），要么不传意图让向导从 stdin 读取。
 
 ## 相关文档
 

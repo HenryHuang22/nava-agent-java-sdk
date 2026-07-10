@@ -53,10 +53,25 @@ public class SkillPackLoader {
     }
 
     public List<SkillPack> loadAll() {
+        return loadAll(true);
+    }
+
+    /**
+     * Load and (optionally) validate packs. When {@code validateUses} is {@code false}, only
+     * structural validation runs — used by the auto-configured {@code novaSkillPackRegistry},
+     * which defers {@code uses} validation to a {@code SmartInitializingSingleton} that runs
+     * after all {@code @AgentSkill} beans are post-processed (the atomic registry is incomplete
+     * during bean construction).
+     */
+    public List<SkillPack> loadAll(boolean validateUses) {
         Map<String, SkillPack> byName = new LinkedHashMap<>();
         for (String p : paths) {
             for (SkillPack pack : loadFromPath(p)) {
-                validator.validate(pack, atomicRegistry);
+                if (validateUses) {
+                    validator.validate(pack, atomicRegistry);
+                } else {
+                    validator.validateStructure(pack);
+                }
                 SkillPack prior = byName.put(pack.manifest().name(), pack);
                 if (prior != null) {
                     log.warn("skill pack '{}' from {} overrides earlier pack from {}",

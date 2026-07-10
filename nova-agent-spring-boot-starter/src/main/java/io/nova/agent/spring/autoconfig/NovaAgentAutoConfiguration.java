@@ -23,6 +23,7 @@ import io.nova.agent.spring.executor.llm.SpringAiLlmClient;
 import io.nova.agent.spring.guard.AllowAllSkillGuard;
 import io.nova.agent.spring.observability.MetricsAgentEventListener;
 import io.nova.agent.spring.scan.SkillBeanPostProcessor;
+import io.nova.agent.spring.scan.LazySkillRegistry;
 import io.nova.agent.spring.session.InMemorySessionStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,22 +47,42 @@ import java.util.stream.Collectors;
 public class NovaAgentAutoConfiguration {
     private static final Logger log = LoggerFactory.getLogger(NovaAgentAutoConfiguration.class);
 
-    @Bean
-    @ConditionalOnMissingBean
-    public JsonSchemaGenerator novaSchemaGenerator(ObjectMapper mapper) {
-        return new JsonSchemaGenerator(mapper);
+    /**
+     * Jackson 2 ({@code com.fasterxml}) {@link ObjectMapper} for Nova's schema generation and
+     * skill invocation. Spring Boot 4 switched its own Jackson auto-configuration to Jackson 3
+     * ({@code tools.jackson}), a different type, so a non-test application has no
+     * {@code com.fasterxml.jackson.databind.ObjectMapper} bean. We resolve one via
+     * {@link ObjectProvider}: use the application's unique Jackson 2 {@code ObjectMapper} if it
+     * provides exactly one, otherwise fall back to a plain {@code new ObjectMapper()}. This
+     * backs off correctly in tests (which supply their own) without an ambiguous bean.
+     */
+    private static com.fasterxml.jackson.databind.ObjectMapper resolveObjectMapper(
+            ObjectProvider<com.fasterxml.jackson.databind.ObjectMapper> provider) {
+        return provider.getIfUnique(com.fasterxml.jackson.databind.ObjectMapper::new);
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public static SkillBeanPostProcessor novaSkillBeanPostProcessor(ObjectMapper mapper, JsonSchemaGenerator gen) {
-        return new SkillBeanPostProcessor(mapper, gen);
+    public JsonSchemaGenerator novaSchemaGenerator(
+            ObjectProvider<com.fasterxml.jackson.databind.ObjectMapper> mapperProvider) {
+        return new JsonSchemaGenerator(resolveObjectMapper(mapperProvider));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public static SkillBeanPostProcessor novaSkillBeanPostProcessor(
+            ObjectProvider<com.fasterxml.jackson.databind.ObjectMapper> mapperProvider,
+            JsonSchemaGenerator gen) {
+        return new SkillBeanPostProcessor(resolveObjectMapper(mapperProvider), gen);
     }
 
     @Bean
     @ConditionalOnMissingBean
     public SkillRegistry novaSkillRegistry(SkillBeanPostProcessor scanner) {
-        return new InMemorySkillRegistry(scanner.getDescriptors());
+        // Lazy: re-reads scanner.getDescriptors() on each call. novaSkillRegistry is created
+        // during singleton pre-instantiation, before all @AgentSkill beans are post-processed,
+        // so an eager snapshot would be incomplete. See LazySkillRegistry.
+        return new LazySkillRegistry(scanner);
     }
 
     /**
@@ -93,8 +114,9 @@ public class NovaAgentAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public LlmClient novaLlmClient(ChatClient.Builder chatClientBuilder, ObjectMapper mapper) {
-        return new SpringAiLlmClient(chatClientBuilder.build(), mapper);
+    public LlmClient novaLlmClient(ChatClient.Builder chatClientBuilder,
+                                   ObjectProvider<com.fasterxml.jackson.databind.ObjectMapper> mapperProvider) {
+        return new SpringAiLlmClient(chatClientBuilder.build(), resolveObjectMapper(mapperProvider));
     }
 
     @Bean
@@ -118,13 +140,34 @@ public class NovaAgentAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public io.nova.agent.pack.SkillPackRegistry novaSkillPackRegistry(
-            SkillRegistry atomicRegistry, NovaAgentProperties props,
+            NovaAgentProperties props,
             io.nova.agent.pack.SkillManifestParser parser,
             io.nova.agent.pack.SkillPackValidator validator,
             io.nova.agent.pack.ClasspathSkillMdDiscoverer discoverer) {
+        // Structural validation only here (loadAll(false)). `uses` validation is deferred to
+        // novaSkillPackUsesValidator, which runs after all @AgentSkill beans are post-processed
+        // — the atomic registry is incomplete during this bean's construction.
         io.nova.agent.pack.SkillPackLoader loader = new io.nova.agent.pack.SkillPackLoader(
-                props.getSkills().getPaths(), parser, validator, atomicRegistry, discoverer);
-        return new io.nova.agent.pack.InMemorySkillPackRegistry(loader.loadAll());
+                props.getSkills().getPaths(), parser, validator, null, discoverer);
+        return new io.nova.agent.pack.InMemorySkillPackRegistry(loader.loadAll(false));
+    }
+
+    /**
+     * Validates each pack's {@code uses} against the atomic {@link SkillRegistry} after all
+     * singletons are instantiated (so every {@code @AgentSkill} bean has been post-processed
+     * and the lazy registry is complete). Throwing here aborts context refresh — fail-fast at
+     * boot, with an accurate registry.
+     */
+    @Bean
+    @ConditionalOnMissingBean(name = "novaSkillPackUsesValidator")
+    public org.springframework.beans.factory.SmartInitializingSingleton novaSkillPackUsesValidator(
+            io.nova.agent.pack.SkillPackRegistry packs, SkillRegistry atomicRegistry,
+            io.nova.agent.pack.SkillPackValidator validator) {
+        return () -> {
+            for (io.nova.agent.pack.SkillPack pack : packs.all()) {
+                validator.validateUses(pack, atomicRegistry);
+            }
+        };
     }
 
     @Bean
@@ -143,11 +186,12 @@ public class NovaAgentAutoConfiguration {
     @ConditionalOnMissingBean
     public AgentExecutor novaAgentExecutor(LlmClient llm, SkillRegistry registry, SessionStore sessions,
                                            SkillGuard guard, List<AgentEventListener> listeners,
-                                           ObjectMapper mapper, NovaAgentProperties props,
+                                           ObjectProvider<com.fasterxml.jackson.databind.ObjectMapper> mapperProvider,
+                                           NovaAgentProperties props,
                                            io.nova.agent.spring.pack.SkillPromptAssembler assembler,
                                            io.nova.agent.spring.pack.LoadSkillTool loadTool) {
         return new SpringAiAgentExecutor(
-                new RetryableLlmClient(llm), registry, sessions, guard, listeners, mapper,
+                new RetryableLlmClient(llm), registry, sessions, guard, listeners, resolveObjectMapper(mapperProvider),
                 props.getSystemPrompt(), props.getMaxTurns(), props.getParallelToolCalls(),
                 props.getTool().getTimeout().toMillis(),
                 props.getContextPropagation().isEnabled(),

@@ -4,6 +4,30 @@
 
 ## [Unreleased]
 
+### Changed — Platform upgrade to Spring Boot 4.1 / Java 21
+
+Spring AI 2.0 requires Spring Boot 4.0/4.1 + Spring Framework 7 + Java 21 (it is not
+compatible with Spring Boot 3.x). The project's code already used Spring AI 2.0 APIs, so the
+platform was realigned to match:
+
+- **Spring Boot 3.2.5 → 4.1.0**, **Java 17 → 21**.
+- Removed `spring-boot-starter-aop` (dropped in Boot 4); Caffeine and context-propagation now
+  resolve via the Boot 4.1 BOM instead of pinned older versions.
+- **Jackson 2 / 3 coexistence.** Boot 4 auto-configures Jackson 3 (`tools.jackson`); Nova's
+  schema/invocation code uses Jackson 2 (`com.fasterxml`). `ObjectMapper` is resolved via
+  `ObjectProvider.getIfUnique(...)` — uses the app's unique Jackson 2 mapper if present, else
+  falls back to `new ObjectMapper()`.
+- **Skill-registration timing fix.** `novaSkillRegistry` is now a `LazySkillRegistry`
+  (re-reads the `SkillBeanPostProcessor` on each call) instead of an eager snapshot — the
+  registry bean is created during singleton pre-instantiation, before all `@AgentSkill` beans
+  are post-processed. Skill-pack `uses` validation moved to a `SmartInitializingSingleton`
+  that runs after all singletons are instantiated, so it sees the complete registry. Both
+  preserve fail-fast-at-boot. (This was a latent bug masked by stubbed `LlmClient` tests.)
+- **Skill-authoring CLI embedded.** The CLI no longer bootstraps its own Spring context; it
+  runs as a `CommandLineRunner` (`nova-skill` arg) inside the host app, reusing its model
+  config and registered skills. `SkillAuthoringAutoConfiguration` is `@AutoConfigureAfter`
+  `NovaAgentAutoConfiguration` so its `@ConditionalOnBean(LlmClient.class)` evaluates in order.
+
 ### Added — Skill-as-package layer
 
 在现有 `@AgentSkill`（原子能力）之上引入一个可插拔的 **Skill Pack** 层：一个目录 + `SKILL.md`（YAML frontmatter + Markdown 正文）就是一份 LLM 可按需加载的操作手册。手册指导模型如何**组合调用现有原子能力**——手册本身不执行任何代码。

@@ -140,21 +140,23 @@ console for non-developers.
 
 ---
 
-## Known issues
+## Platform
 
-- **`spring-boot:run` blocked by a Spring AI / Spring Boot version mismatch.**
-  `spring-ai-starter-model-openai:2.0.0` transitively pulls
-  `spring-boot-http-client:4.1.0` (a Spring Boot 4.x module), which is incompatible with this
-  project's Spring Boot 3.2.5 / reactor-netty 1.1.18. The result is a
-  `NoClassDefFoundError: reactor/netty/transport/ClientTransport$ResolvedAddressSelector`
-  during `ReactiveHttpClientAutoConfiguration` on any full application boot. The project's
-  `@SpringBootTest` tests avoid it by restricting the context to `NovaAgentAutoConfiguration`
-  and stubbing the `ChatClient.Builder`/`LlmClient`, so they never exercise Spring AI's
-  reactive HTTP client. **Impact:** the embedded skill-authoring CLI (`nova-skill new`) and any
-  live model call via `spring-boot:run` cannot run until this conflict is resolved — by
-  upgrading Spring Boot to a version compatible with Spring AI 2.0, or by excluding the stray
-  `spring-boot-http-client:4.1.0` dependency. The CLI's dispatch logic itself is verified by
-  `SkillAuthoringRunnerTest` (125 tests green across the reactor).
+Nova Agent targets **Spring Boot 4.1 / Spring Framework 7 / Java 21+** with **Spring AI 2.0**.
+(Spring AI 2.0 is not compatible with Spring Boot 3.x — it requires Boot 4.0/4.1 + Java 21.)
+
+> **Jackson note.** Spring Boot 4 auto-configures Jackson 3 (`tools.jackson`). Nova's schema
+> generation and skill invocation use Jackson 2 (`com.fasterxml.jackson.databind.ObjectMapper`),
+> resolved via `ObjectProvider.getIfUnique(...)` — it uses the application's unique Jackson 2
+> `ObjectMapper` if present, otherwise falls back to a plain `new ObjectMapper()`. The two
+> Jackson majors coexist on the classpath (different packages) without conflict; Spring AI
+> continues to use Jackson 3 internally.
+
+> **Skill registration timing.** `novaSkillRegistry` is a `LazySkillRegistry` that re-reads the
+> `SkillBeanPostProcessor` on each call, because the registry bean is created during singleton
+> pre-instantiation — before every `@AgentSkill` bean has been post-processed. `uses` validation
+> for skill packs runs in a `SmartInitializingSingleton` after all singletons are instantiated,
+> so it sees the complete registry. Both preserve fail-fast-at-boot.
 
 ---
 

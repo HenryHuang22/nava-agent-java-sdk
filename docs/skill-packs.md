@@ -26,7 +26,7 @@ name: refund-flow                                       # required
 description: 处理订单退款流程                            # required — shown in the index
 when-to-use: 用户提到"退款/退货/退单"，且带订单号        # required — shown in the index
 uses: [queryOrder, checkRefundable, refund]              # optional — static-checked at load
-examples:                                                # optional — inlined into the manual
+examples:                                                # optional — advisory examples for pack authors (not injected at runtime)
   - "帮我退单 A123，昨天买的手机想退了"
 ---
 
@@ -46,7 +46,7 @@ Field summary:
 | `description` | One-liner, shown in the index every turn. |
 | `when-to-use` | Trigger cues — **the field that determines whether the model remembers to load this pack**. |
 | `uses` | Atomic skills the manual expects to call. Load-time static check only; not enforced at runtime. |
-| `examples` | Natural-language trigger examples. Concatenated into the manual body when loaded; not in the index. |
+| `examples` | Advisory examples for pack authors; not currently injected into the LLM's context. Consumers may put representative user phrases here for future use. |
 
 ## How it gets loaded
 
@@ -66,7 +66,7 @@ Rules:
 - The default is `classpath:META-INF/skills/` — anything you ship under
   `src/main/resources/META-INF/skills/<name>/SKILL.md` in your app jar is picked up automatically.
 - Same `name` in a later path overrides the earlier one and logs a WARN
-  (`skill pack 'refund-flow' from file:/etc/nova/skills/ overrides classpath:META-INF/skills/`).
+  (`skill pack 'refund-flow' from file:/etc/nova/skills/ overrides earlier pack from classpath:META-INF/skills/`).
 - Scanning happens **once at startup**. There is no hot-reload; restart to pick up changes.
 - The directory name is a `name` fallback when the frontmatter `name` is missing (frontmatter wins).
 
@@ -74,7 +74,7 @@ Rules:
 
 Every turn, the assembled system prompt has two extra segments:
 
-1. **Index** — three lines per pack (`name` / `description` / `when-to-use`), prefixed by
+1. **Index** — two lines per pack — the first combines `name` and `description` (`- <name> — <description>`), the second is `  when: <when-to-use>` — prefixed by
    `Available Skills — call load_skill(name) to fetch the full manual before acting:`.
 2. **Active manuals** — for each pack the model has already activated in this session, the full
    manual body wrapped in `<active-skill name="…">…</active-skill>`.
